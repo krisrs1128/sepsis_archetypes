@@ -1,0 +1,65 @@
+---
+title: "01 Prepare the data"
+format:
+  html:
+    embed-resources: true
+    fig-width: 11
+    fig-height: 6
+execute:
+  echo: false
+  warning: false
+---
+
+```{r}
+#| include: false
+for (f in list.files("../R", full.names = TRUE)) source(f)
+```
+
+```{r}
+df <- read_master(list.files("../data", pattern = "^[^~].*xlsx", full.names = TRUE)[1])
+prep <- prepare_steps(df)
+mk <- master_markers(df)
+raw <- lapply(c(plasma = "plasma", lumen = "lumen", NO = "NO", DT = "DT"), marker_matrix, df = df, markers = mk)
+arms <- recover_arms(prep$steps$level@y, prep$steps$response@y)
+```
+
+We have `r prep$n[["patients"]]` patients, `r prep$n[["drug"]]` of them in the drug experiment, and `r prep$n[["markers"]]` markers. The lab decay factors recovered from `_secreted` are exact to `1e-12`, the same for every patient.
+
+```{r}
+round(prep$d_lab, 2)
+```
+
+Values limited to median +- 3 MAD:
+
+```{r}
+prep$clipped
+```
+
+## Plasma
+
+```{r}
+plot_distributions(distribution_table(raw$plasma, prep$steps$activation@x))
+```
+
+## Lumen
+
+```{r}
+plot_distributions(distribution_table(raw$lumen, prep$steps$activation@y))
+```
+
+## NO (drug experiment)
+
+```{r}
+ok <- stats::complete.cases(raw$NO, raw$DT)
+plot_distributions(distribution_table(raw$NO[ok, ], arms$no))
+```
+
+## DT (drug experiment)
+
+```{r}
+plot_distributions(distribution_table(raw$DT[ok, ], arms$dt))
+```
+
+```{r}
+save_steps(prep$steps, "../data/processed")
+```
