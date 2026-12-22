@@ -1,0 +1,14 @@
+Package: stepfactor
+Title: Rust Gibbs Sampler for the Step Factor Models
+Version: 0.0.0.9000
+Authors@R: person("Step", "Factor", role = c("aut", "cre"), email = "noreply@example.com")
+Description: Seeded Gibbs and Metropolis sampler for the activation, level and
+    response factor models.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+Config/rextendr/version: 0.5.0
+SystemRequirements: Cargo (Rust's package manager), rustc >= 1.65.0, xz
+Depends: 
+    R (>= 4.2)
+Config/roxygen2/version: 8.1.0
