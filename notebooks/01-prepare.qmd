@@ -16,7 +16,7 @@ for (f in list.files("../R", full.names = TRUE)) source(f)
 ```
 
 ```{r}
-df <- read_master(list.files("../data", pattern = "^[^~].*xlsx", full.names = TRUE)[1])
+df <- read_master(master_path("../data"))
 prep <- prepare_steps(df)
 mk <- master_markers(df)
 raw <- lapply(c(plasma = "plasma", lumen = "lumen", NO = "NO", DT = "DT"), marker_matrix, df = df, markers = mk)

@@ -18,13 +18,12 @@ for (f in list.files("../R", full.names = TRUE)) source(f)
 out <- "../data/results"
 ITER <- 50000L
 BURN <- 5000L
-df <- read_master(list.files("../data", pattern = "^[^~].*xlsx", full.names = TRUE)[1])
+df <- read_master(master_path("../data"))
 steps <- list(
     activation = readRDS("../data/processed/activation.rds"),
     level = readRDS("../data/processed/level.rds"),
     response = readRDS("../data/processed/response.rds")
 )
-d_lab <- steps$activation@d_lab
 summary <- list(settings = list(iter = ITER, burn = BURN, seed = 1L, stable_rho = 0.9, stable_overlap = 7L, top = 10L))
 ```
 
@@ -111,7 +110,7 @@ A refit is **stable** when each reference factor has a matched refit factor (bes
 
 ```{r}
 variants <- c("factors3", "drop_extremes", "unclipped", "fixed_d")
-raw <- unclipped_steps(df, d_lab)
+raw <- unclipped_steps(df)
 refits <- list()
 stab <- list()
 for (v in variants) {
