@@ -1,0 +1,81 @@
+---
+title: "02 Validate the model"
+format:
+  html:
+    embed-resources: true
+params:
+  run_long: false
+  n_sims: 20
+  n_sbc: 300
+  iter: 2000
+  burn: 1000
+  cache: "../data/processed/validate-cache.rds"
+execute:
+  echo: false
+  warning: false
+---
+
+```{r}
+#| include: false
+for (f in list.files("../R", full.names = TRUE)) source(f)
+# long runs are cached; set run_long: true to recompute
+if (!params$run_long && file.exists(params$cache)) {
+    res <- readRDS(params$cache)
+} else if (params$run_long) {
+    forms <- c("activation", "level", "response")
+    res <- list(
+        recovery = lapply(setNames(forms, forms), recovery_study,
+            n_sims = params$n_sims, iter = params$iter, burn = params$burn),
+        sbc = lapply(setNames(forms, forms), sbc_ranks,
+            n_sims = params$n_sbc, iter = params$iter, burn = params$burn),
+        independence = independence_study(params$n_sims, iter = params$iter, burn = params$burn),
+        noise = noise_study("activation", params$n_sims, iter = params$iter, burn = params$burn)
+    )
+    dir.create(dirname(params$cache), showWarnings = FALSE)
+    saveRDS(res, params$cache)
+} else {
+    res <- NULL
+}
+```
+
+`r if (is.null(res)) "No cached results. Render with -P run_long:true to compute them."`
+
+## Recovery, interval coverage and effective sample size
+
+Pass when median score correlation is at least 0.90 (activation) or 0.88 (response), coverage of 90% intervals for $d_a$ is 85 to 95%, and the smallest ESS is at least 400.
+
+```{r}
+#| eval: !expr '!is.null(res)'
+do.call(rbind, lapply(names(res$recovery), function(f) {
+    st <- res$recovery[[f]]
+    data.frame(step = f, t(colMeans(st[-1])), t(recovery_verdict(st, f)))
+}))
+```
+
+## Simulation-based calibration
+
+Kolmogorov-Smirnov p-values for uniform ranks of the rotation-free parameters. A few small values among many are expected by chance.
+
+```{r}
+#| eval: !expr '!is.null(res)'
+do.call(rbind, lapply(names(res$sbc), function(f) {
+    p <- sbc_pvalues(res$sbc[[f]])
+    data.frame(step = f, parameters = length(p), below_0.01 = sum(p < 0.01), min_p = min(p))
+}))
+```
+
+## Activation and response are unrelated
+
+```{r}
+#| eval: !expr '!is.null(res)'
+independence_summary(res$independence)
+```
+
+## Pure noise: largest share explained by the factors
+
+Compare with the same number from the real fit.
+
+```{r}
+#| eval: !expr '!is.null(res)'
+noise_summary(res$noise)
+```
