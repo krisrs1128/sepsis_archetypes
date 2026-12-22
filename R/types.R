@@ -19,6 +19,15 @@ n_theta <- function(form) c(activation = 2L, level = 2L, response = 1L)[[form]]
 #' (string) -> error
 fail <- function(...) stop(..., call. = FALSE)
 
+#' Stops unless form is one of FORMS.
+#'
+#' (string) -> NULL
+check_form <- function(form) {
+    if (!is.character(form) || length(form) != 1 || !form %in% FORMS) {
+        fail(glue("form must be one of {str_flatten(FORMS, ', ')}"))
+    }
+}
+
 #' Stops unless m is a finite numeric matrix.
 #'
 #' (matrix, string) -> NULL
@@ -105,9 +114,7 @@ step <- new_class(
     ),
     constructor = function(y, x, form, markers, d_lab = NULL, prior = NULL) {
         # form and outcome
-        if (!is.character(form) || length(form) != 1 || !form %in% FORMS) {
-            fail(glue("form must be one of {str_flatten(FORMS, ', ')}"))
-        }
+        check_form(form)
         check_matrix(y, "y")
         # predictor: absent for response, same shape as y otherwise
         if (form == "response") {
@@ -142,6 +149,21 @@ step <- new_class(
     }
 )
 
+#' The same step with y, x or prior replaced; the constructor validates it again.
+#'
+#' (step, matrix, matrix or NULL, list) -> step
+modify_step <- function(step, y = step@y, x = step@x, prior = step@prior) {
+    step(y, x, step@form, step@markers, step@d_lab, prior)
+}
+
+#' The patients `idx` of a step (any row index), same prior.
+#'
+#' (step, integer or logical) -> step
+subset_step <- function(step, idx) {
+    x <- if (is.null(step@x)) NULL else step@x[idx, , drop = FALSE]
+    modify_step(step, y = step@y[idx, , drop = FALSE], x = x)
+}
+
 #' Posterior (or prior, or truth) samples for one step.
 #'
 #' n patients, p markers, k factors, q = n_theta(form) mean parameters, T draws.
@@ -154,10 +176,7 @@ draws <- new_class(
         f = class_any, s = class_any, form = class_character
     ),
     constructor = function(lambda, psi, theta, f, s, form) {
-        # form
-        if (!is.character(form) || length(form) != 1 || !form %in% FORMS) {
-            fail(glue("form must be one of {str_flatten(FORMS, ', ')}"))
-        }
+        check_form(form)
         # the three 3-d arrays
         arrays <- list(lambda = lambda, theta = theta, f = f)
         for (nm in names(arrays)) {
@@ -187,3 +206,34 @@ draws <- new_class(
         )
     }
 )
+
+#' The parameters of draw t as matrices: lambda p x k, psi p, theta p x q.
+#'
+#' (draws, int) -> list(lambda, psi, theta)
+draw_at <- function(d, t) {
+    list(
+        lambda = matrix(d@lambda[, , t], dim(d@lambda)[1]),
+        psi = d@psi[t, ],
+        theta = matrix(d@theta[, , t], dim(d@theta)[1])
+    )
+}
+
+#' The draws `keep`, e.g. a thinned subset.
+#'
+#' (draws, integer) -> draws
+subset_draws <- function(d, keep) {
+    draws(
+        d@lambda[, , keep, drop = FALSE], d@psi[keep, , drop = FALSE],
+        d@theta[, , keep, drop = FALSE], d@f[, , keep, drop = FALSE], d@s, d@form
+    )
+}
+
+#' Posterior mean over the draws (third dim), e.g. the n x k scores from f.
+#'
+#' (array a x b x T) -> matrix a x b
+draw_mean <- function(a) apply(a, c(1, 2), mean)
+
+#' One row per draw, one column per entry of the first two dims (column-major).
+#'
+#' (array a x b x T) -> matrix T x ab
+flatten_draws <- function(a) t(matrix(a, prod(dim(a)[1:2]), dim(a)[3]))

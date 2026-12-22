@@ -26,12 +26,12 @@ lookup_result <- function(results, key) {
     value <- results
     for (part in str_split(key, fixed("."))[[1]]) {
         if (!is.list(value) || !part %in% names(value)) {
-            stop(glue("missing result key: {key}"), call. = FALSE)
+            fail(glue("missing result key: {key}"))
         }
         value <- value[[part]]
     }
     if (length(value) != 1) {
-        stop(glue("result key is not a single value: {key}"), call. = FALSE)
+        fail(glue("result key is not a single value: {key}"))
     }
     value
 }

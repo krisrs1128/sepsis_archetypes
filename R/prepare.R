@@ -9,6 +9,13 @@ library(purrr)
 library(stringr)
 library(fs)
 
+#' The master sheet in `dir`: the first .xlsx file, skipping "~" lock files.
+#'
+#' (character) -> character
+master_path <- function(dir) {
+    list.files(dir, pattern = "^[^~].*xlsx", full.names = TRUE)[1]
+}
+
 #' Patient rows of the master sheet; healthy controls are not fitted.
 #'
 #' (character) -> data.frame
@@ -147,36 +154,46 @@ build_response <- function(delta) {
     step(delta, NULL, "response", colnames(delta))
 }
 
+#' Section 1 quantities before any winsorizing: lab decay factors, log plasma and lumen
+#' for every patient, and S, delta and lumen for the drug-treated patients (`drug`).
+#'
+#' (data.frame) -> list(markers, d_lab, log_p, log_l, drug, log_l_drug, S, delta)
+master_quantities <- function(df) {
+    mk <- master_markers(df)
+    g <- function(kind) marker_matrix(df, kind, mk)
+    log_l <- log(g("lumen"))
+    drug <- complete.cases(g("NO"), g("DT"))
+    sd <- level_contrast(log(g("NO")[drug, ]), log(g("DT")[drug, ]))
+    list(
+        markers = mk,
+        d_lab = recover_d_lab(carryover_ratios(g("plasma"), g("lumen"), g("secreted"))),
+        log_p = log(g("plasma")), log_l = log_l,
+        drug = drug, log_l_drug = log_l[drug, ], S = sd$S, delta = sd$delta
+    )
+}
+
 #' The whole section 1 pipeline.
 #'
 #' (data.frame) -> list(steps, d_lab, clipped, n)
 prepare_steps <- function(df) {
-    mk <- master_markers(df)
-    g <- function(kind) marker_matrix(df, kind, mk)
-    # lab decay factor and the activation step
-    d_lab <- recover_d_lab(carryover_ratios(g("plasma"), g("lumen"), g("secreted")))
-    log_p <- log(g("plasma"))
-    log_l <- log(g("lumen"))
-    act <- build_activation(log_p, log_l, d_lab)
+    m <- master_quantities(df)
+    act <- build_activation(m$log_p, m$log_l, m$d_lab)
     # drug-treated patients: level and change, winsorized
-    ok <- complete.cases(g("NO"), g("DT"))
-    sd <- level_contrast(log(g("NO")[ok, ]), log(g("DT")[ok, ]))
-    S <- winsorize_mad(sd$S)
-    delta <- winsorize_mad(sd$delta)
-    log_l_ok <- log_l[ok, ]
-    log_l_w <- winsorize_mad(log_l_ok)
+    S <- winsorize_mad(m$S)
+    delta <- winsorize_mad(m$delta)
+    level_x <- winsorize_mad(m$log_l_drug)
     # how many values each winsorizing changed
     clipped <- c(
-        activation = count_clipped(log_l, act@y), S = count_clipped(sd$S, S),
-        delta = count_clipped(sd$delta, delta), level_x = count_clipped(log_l_ok, log_l_w)
+        activation = count_clipped(m$log_l, act@y), S = count_clipped(m$S, S),
+        delta = count_clipped(m$delta, delta), level_x = count_clipped(m$log_l_drug, level_x)
     )
     list(
         steps = list(
-            activation = act, level = build_level(S, log_l_w),
+            activation = act, level = build_level(S, level_x),
             response = build_response(delta)
         ),
-        d_lab = d_lab, clipped = clipped,
-        n = c(patients = nrow(df), drug = sum(ok), markers = length(mk))
+        d_lab = m$d_lab, clipped = clipped,
+        n = c(patients = nrow(df), drug = sum(m$drug), markers = length(m$markers))
     )
 }
 

@@ -7,8 +7,7 @@ library(purrr)
 #'
 #' (step, matrix p x q, numeric p) -> matrix n x p
 scaled_residual <- function(step, theta, s) {
-    m <- mean_value(step@form, step@x, theta, step@prior$center, nrow(step@y))
-    sweep(step@y - m, 2, s, "/")
+    sweep(step@y - step_mean(step, theta), 2, s, "/")
 }
 
 #' Least squares estimate of the mean parameters.
@@ -30,17 +29,14 @@ least_squares_theta <- function(step) {
             )$par
         )
     }
-    q <- ncol(pr$theta_mean)
-    matrix(unlist(map(seq_len(p), fit_one)), p, q, byrow = q > 1)
+    matrix(unlist(map(seq_len(p), fit_one)), p, ncol(pr$theta_mean), byrow = TRUE)
 }
 
 #' Scale s fixed at the residual sd of a least squares fit.
 #'
 #' (step) -> numeric p
 fixed_scale <- function(step) {
-    th <- least_squares_theta(step)
-    m <- mean_value(step@form, step@x, th, step@prior$center, nrow(step@y))
-    apply(step@y - m, 2, sd)
+    apply(step@y - step_mean(step, least_squares_theta(step)), 2, sd)
 }
 
 #' Start values from the leading singular vectors.
@@ -54,6 +50,14 @@ init_factors <- function(r, k) {
         psi = rep(0.5, ncol(r)),
         f = sv$u * sqrt(n)
     )
+}
+
+#' Start values shared by both samplers: least squares theta, then init_factors of its residual.
+#'
+#' (step, numeric p) -> list(theta, lambda, psi, f)
+initial_state <- function(step, s) {
+    theta <- least_squares_theta(step)
+    c(list(theta = theta), init_factors(scaled_residual(step, theta, s), step@prior$k))
 }
 
 #' Draw f_i | r_i, Lambda, Psi.
@@ -148,22 +152,29 @@ update_activation_theta <- function(step, theta, f, lambda, psi, s, scale) {
     list(theta = theta, accepted = accepted)
 }
 
-#' Rotate every draw to the varimax of the posterior mean of Lambda Lambda'.
+#' Varimax of the leading rank-k root of the posterior mean of Lambda Lambda', signs fixed
+#' so each column sums to a positive value.
 #'
-#' (draws) -> draws
-align_draws <- function(d) {
-    k <- dim(d@lambda)[2]
-    nt <- dim(d@lambda)[3]
-    # varimax target from the posterior mean of Lambda Lambda'
-    mean_cov <- reduce(map(seq_len(nt), \(t) tcrossprod(d@lambda[, , t])), `+`) / nt
+#' (array p x k x T) -> matrix p x k
+varimax_target <- function(lambda) {
+    k <- dim(lambda)[2]
+    nt <- dim(lambda)[3]
+    mean_cov <- reduce(map(seq_len(nt), \(t) tcrossprod(lambda[, , t])), `+`) / nt
     e <- eigen(mean_cov, symmetric = TRUE)
     root <- e$vectors[, 1:k] %*% diag(sqrt(pmax(e$values[1:k], 0)), k)
     target <- unclass(varimax(root)$loadings)
-    target <- sweep(target, 2, sign(colSums(target)), "*")
+    sweep(target, 2, sign(colSums(target)), "*")
+}
+
+#' Rotate every draw to the varimax target; used by both samplers.
+#'
+#' (draws) -> draws
+align_draws <- function(d) {
+    target <- varimax_target(d@lambda)
     lambda <- d@lambda
     f <- d@f
     # orthogonal Procrustes rotation of each draw onto the target
-    for (t in seq_len(nt)) {
+    for (t in seq_len(dim(lambda)[3])) {
         sv <- svd(crossprod(lambda[, , t], target))
         rot <- sv$u %*% t(sv$v)
         lambda[, , t] <- lambda[, , t] %*% rot
@@ -172,23 +183,24 @@ align_draws <- function(d) {
     draws(lambda, d@psi, d@theta, f, d@s, d@form)
 }
 
-#' Gibbs sampler, post-burn draws aligned by varimax.
+#' Gibbs sampler, post-burn draws aligned by varimax. The scale s is fixed, by default from
+#' the data; give fixed_s to test calibration with a known s (see sbc_ranks).
 #'
-#' (step, int, int, int or NULL) -> draws
-fit_reference <- function(step, iter = 3000L, burn = 1000L, seed = 1L) {
+#' (step, int, int, int or NULL, numeric p) -> draws
+fit_reference <- function(step, iter = 3000L, burn = 1000L, seed = 1L,
+                          fixed_s = fixed_scale(step)) {
+    s <- fixed_s
     set.seed(seed)
     pr <- step@prior
     n <- nrow(step@y)
     p <- ncol(step@y)
     k <- pr$k
     q <- ncol(pr$theta_mean)
-    # start values from a least squares fit and the leading singular vectors
-    s <- fixed_scale(step)
-    theta <- least_squares_theta(step)
-    st <- init_factors(scaled_residual(step, theta, s), k)
+    # start values; the scores f are drawn first in every sweep, so need none
+    st <- initial_state(step, s)
+    theta <- st$theta
     lambda <- st$lambda
     psi <- st$psi
-    f <- st$f
     scale <- matrix(0.1, p, 2)
     # storage for the post-burn draws
     keep <- iter - burn

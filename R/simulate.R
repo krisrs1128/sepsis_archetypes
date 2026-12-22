@@ -1,4 +1,7 @@
 #' Simulation of steps from the prior, from draws, and as known-truth test data.
+#'
+#' Random draws are made in explicit statements, in a fixed order, so the random stream
+#' (and so every cached result) does not depend on how a constructor evaluates its arguments.
 
 library(glue)
 
@@ -6,16 +9,20 @@ library(glue)
 #'
 #' (string, matrix n x p or NULL, matrix p x q, numeric p, int) -> matrix n x p
 mean_value <- function(form, x, theta, center, n = nrow(x)) {
-    p <- nrow(theta)
-    th <- theta
+    # each marker's parameter repeated down its column
+    col <- function(v) matrix(v, n, length(v), byrow = TRUE)
     switch(form,
-        activation = log(
-            exp(x) * rep(exp(th[, 1]), each = n) + rep(exp(th[, 2]), each = n)
-        ),
-        level = rep(th[, 1], each = n) +
-            rep(th[, 2], each = n) * sweep(x, 2, center),
-        response = matrix(th[, 1], n, p, byrow = TRUE)
+        activation = log(exp(x) * col(exp(theta[, 1])) + col(exp(theta[, 2]))),
+        level = col(theta[, 1]) + col(theta[, 2]) * sweep(x, 2, center),
+        response = col(theta[, 1])
     )
+}
+
+#' Expected value m for the patients of a step.
+#'
+#' (step, matrix p x q) -> matrix n x p
+step_mean <- function(step, theta) {
+    mean_value(step@form, step@x, theta, step@prior$center, nrow(step@y))
 }
 
 #' Outcome y = m + s * (F lambda' + eps) for posterior draw i.
@@ -24,17 +31,9 @@ mean_value <- function(form, x, theta, center, n = nrow(x)) {
 sim_outcome <- function(step, d, i, f) {
     n <- nrow(step@y)
     p <- ncol(step@y)
-    th <- matrix(d@theta[, , i], nrow = dim(d@theta)[1])
-    m <- mean_value(step@form, step@x, th, step@prior$center, n)
-    eps <- matrix(rnorm(n * p), n, p) %*% diag(sqrt(d@psi[i, ]), p)
-    m + sweep(f %*% t(d@lambda[, , i]) + eps, 2, d@s, "*")
-}
-
-#' Same x, form, prior, with new y.
-#'
-#' (step, matrix n x p) -> step
-with_outcome <- function(step, y) {
-    step(y, step@x, step@form, step@markers, step@d_lab, step@prior)
+    par <- draw_at(d, i)
+    eps <- matrix(rnorm(n * p), n, p) %*% diag(sqrt(par$psi), p)
+    step_mean(step, par$theta) + sweep(f %*% t(par$lambda) + eps, 2, d@s, "*")
 }
 
 #' New outcome for the same predictor from posterior draw i; new_f = FALSE keeps its scores.
@@ -45,7 +44,7 @@ simulate_from_draws <- function(step, d, i = 1L, new_f = TRUE, seed = NULL) {
     n <- nrow(step@y)
     k <- dim(d@lambda)[2]
     f <- if (new_f) matrix(rnorm(n * k), n, k) else d@f[, , i]
-    with_outcome(step, sim_outcome(step, d, i, f))
+    modify_step(step, y = sim_outcome(step, d, i, f))
 }
 
 #' Samples from the section 2 prior.
@@ -58,22 +57,13 @@ draw_prior <- function(step, s, n_draws = 1L, seed = NULL) {
     n <- nrow(step@y)
     k <- pr$k
     q <- ncol(pr$theta_mean)
-    rep_arr <- function(gen, dims) array(gen(prod(dims)), dims)
-    # theta first: the draw order fixes the random stream
-    theta <- array(0, c(p, q, n_draws))
-    for (t in seq_len(n_draws)) {
-        theta[, , t] <- pr$theta_mean + pr$theta_sd * matrix(rnorm(p * q), p, q)
-    }
-    # loadings, noise variances and scores
-    draws(
-        lambda = rep_arr(rnorm, c(p, k, n_draws)) * sqrt(pr$lambda_var),
-        psi = 1 / matrix(
-            rgamma(n_draws * p, pr$psi_shape, pr$psi_rate), n_draws, p
-        ),
-        theta = theta,
-        f = rep_arr(rnorm, c(n, k, n_draws)),
-        s = s, form = step@form
-    )
+    gaussian <- function(dims) array(rnorm(prod(dims)), dims)
+    # the order fixes the random stream: theta, lambda, f, psi
+    theta <- as.vector(pr$theta_mean) + as.vector(pr$theta_sd) * gaussian(c(p, q, n_draws))
+    lambda <- gaussian(c(p, k, n_draws)) * sqrt(pr$lambda_var)
+    f <- gaussian(c(n, k, n_draws))
+    psi <- 1 / matrix(rgamma(n_draws * p, pr$psi_shape, pr$psi_rate), n_draws, p)
+    draws(lambda = lambda, psi = psi, theta = theta, f = f, s = s, form = step@form)
 }
 
 #' Outcome simulated from the prior.
@@ -86,7 +76,7 @@ simulate_from_prior <- function(step, s, seed = NULL) {
 
 #' Sparse-looking loadings with unit total variance given psi.
 #'
-#' (int, int) -> matrix p x 2
+#' (int, numeric p) -> matrix p x 2
 sim_loadings <- function(p, psi) {
     main <- rep(1:2, length.out = p)
     lam <- matrix(rnorm(p * 2, sd = 0.15), p, 2)
@@ -97,7 +87,7 @@ sim_loadings <- function(p, psi) {
 
 #' True mean parameters.
 #'
-#' (string, matrix n x p) -> matrix p x q
+#' (string, matrix n x p, int) -> matrix p x q
 sim_theta <- function(form, x, p) {
     switch(form,
         activation = {
@@ -115,7 +105,7 @@ sim_theta <- function(form, x, p) {
 
 #' Predictors on the log scale.
 #'
-#' (string, int, int, matrix or NULL, int) -> matrix n x p
+#' (string, int, int, matrix or NULL) -> matrix n x p
 sim_predictor <- function(form, n, p, x) {
     if (!is.null(x)) {
         return(x)
@@ -142,20 +132,21 @@ simulate_test <- function(form, n = 50L, p = 12L, x = NULL, seed = 1L) {
     # predictors, marker names and true mean parameters
     x <- sim_predictor(form, n, p, x)
     markers <- as.character(glue("m{seq_len(p)}"))
-    d_lab <- NULL
     theta <- sim_theta(form, x, p)
-    if (form == "activation") d_lab <- exp(theta[, 1] + rnorm(p, sd = 0.2))
+    d_lab <- if (form == "activation") exp(theta[, 1] + rnorm(p, sd = 0.2))
+    # the known truth, one draw; the order fixes the random stream
     psi <- runif(p, 0.25, 0.5)
-    # the known truth, one draw
+    lambda <- sim_loadings(p, psi)
+    f <- matrix(rnorm(n * 2), n, 2)
+    s <- runif(p, 0.3, 0.6)
     truth <- draws(
-        lambda = array(sim_loadings(p, psi), c(p, 2, 1)),
-        psi = matrix(psi, 1),
-        theta = array(theta, c(p, ncol(theta), 1)),
-        f = array(rnorm(n * 2), c(n, 2, 1)),
-        s = runif(p, 0.3, 0.6), form = form
+        lambda = array(lambda, c(p, 2, 1)), psi = matrix(psi, 1),
+        theta = array(theta, c(p, ncol(theta), 1)), f = array(f, c(n, 2, 1)),
+        s = s, form = form
     )
-    # a placeholder step carries the shape; its outcome is replaced by the simulated one
+    # a placeholder outcome carries the shape (and consumes random numbers); the
+    # returned step gets the simulated outcome and the default prior for it
     shell <- step(matrix(rnorm(n * p), n, p), x, form, markers, d_lab)
-    y <- sim_outcome(shell, truth, 1L, truth@f[, , 1])
+    y <- sim_outcome(shell, truth, 1L, f)
     list(step = step(y, x, form, markers, d_lab), truth = truth)
 }

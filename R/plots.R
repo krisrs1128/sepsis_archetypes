@@ -50,7 +50,8 @@ long_matrix <- function(m, markers) {
 #'
 #' (draws, int) -> numeric p
 marginal_sd <- function(d, i) {
-    d@s * sqrt(rowSums(matrix(d@lambda[, , i], nrow = dim(d@lambda)[1])^2) + d@psi[i, ])
+    par <- draw_at(d, i)
+    d@s * sqrt(rowSums(par$lambda^2) + par$psi)
 }
 
 #' Draw indices to use, sorted; the seed is applied when given.
@@ -69,8 +70,7 @@ curve_band <- function(step, d, grid, idx, n_grid) {
     p <- ncol(step@y)
     # one predictive sample of the curve per draw, flattened to a column
     ys <- map(idx, \(i) {
-        th <- matrix(d@theta[, , i], nrow = p)
-        m <- mean_value(step@form, grid, th, step@prior$center, n_grid)
+        m <- mean_value(step@form, grid, draw_at(d, i)$theta, step@prior$center, n_grid)
         as.vector(m + sweep(matrix(rnorm(n_grid * p), n_grid, p), 2, marginal_sd(d, i), "*"))
     })
     ys <- array(do.call(cbind, ys), c(n_grid, p, length(idx)))
@@ -138,19 +138,12 @@ pooled_sims <- function(step, d, idx) {
     map(idx, \(i) simulate_from_draws(step, d, i, new_f = TRUE)@y) |> reduce(rbind)
 }
 
-#' NO and DT arms rebuilt from S (level) and Delta (response).
-#'
-#' (matrix, matrix) -> list with matrices no and dt
-to_arms <- function(s, delta) list(no = s - delta / 2, dt = s + delta / 2)
-
 #' Paired NO and DT values in long format.
 #'
 #' (list with matrices no and dt, character p) -> data.frame with columns no, dt, marker
 arm_pairs <- function(a, mk) {
-    data.frame(
-        no = long_matrix(a$no, mk)$value, dt = long_matrix(a$dt, mk)$value,
-        marker = long_matrix(a$no, mk)$marker
-    )
+    no <- long_matrix(a$no, mk)
+    data.frame(no = no$value, dt = as.vector(a$dt), marker = no$marker)
 }
 
 #' Fig 2. NO against DT per marker, rebuilt from S (level step) and Delta (response step).
@@ -165,12 +158,12 @@ plot_no_dt <- function(level_step, level_draws, response_step, response_draws,
         fail("level and response steps must share markers")
     }
     mk <- level_step@markers
-    obs <- to_arms(level_step@y, response_step@y)
+    obs <- recover_arms(level_step@y, response_step@y)
     # simulate the same number of draws from each fit
     il <- pick_draws(level_draws, n_draws, seed)
     ir <- pick_draws(response_draws, n_draws)
     n_use <- min(length(il), length(ir))
-    sim <- to_arms(
+    sim <- recover_arms(
         pooled_sims(level_step, level_draws, il[seq_len(n_use)]),
         pooled_sims(response_step, response_draws, ir[seq_len(n_use)])
     )
@@ -201,10 +194,7 @@ plot_predictive <- function(step, d, n_draws = 20L, seed = NULL) {
     post <- long_matrix(pooled_sims(step, d, idx), mk)
     # prior predictive from fresh prior draws, one simulation each
     prior_d <- draw_prior(step, d@s, length(idx))
-    prior_sims <- map(seq_along(idx), \(i) {
-        simulate_from_draws(step, prior_d, i, new_f = TRUE)@y
-    })
-    prior <- long_matrix(reduce(prior_sims, rbind), mk)
+    prior <- long_matrix(pooled_sims(step, prior_d, seq_along(idx)), mk)
     obs <- long_matrix(step@y, mk)
     # prior predictive can be far wider than the data; show the data range only
     rng <- range(obs$value)
@@ -281,16 +271,20 @@ plot_lineup <- function(step, d, source = c("posterior", "prior"), markers = NUL
 }
 
 #' Change in concentration (%) along each chosen factor, per marker, at posterior mean loadings.
+#' `strong` marks the markers with the `top` largest effects on that factor.
 #'
-#' (draws, step, int vector, numeric 2) -> data.frame with columns factor, marker, f, change, size
-sweep_data <- function(d, step, factors, range) {
-    lam <- apply(d@lambda, c(1, 2), mean)
+#' (draws, step, int vector, numeric 2, int) -> data.frame with columns factor, marker, f,
+#' change, strong
+sweep_data <- function(d, step, factors, range, top) {
+    lam <- draw_mean(d@lambda)
     f <- seq(range[1], range[2], length.out = 21)
     map(factors, \(j) {
+        effect <- d@s * lam[, j]
+        sizes <- sort(unique(abs(effect)), decreasing = TRUE)
         data.frame(
             factor = as.character(glue("Factor {j}")), marker = rep(step@markers, each = length(f)),
-            f = f, change = 100 * (exp(rep(d@s * lam[, j], each = length(f)) * f) - 1),
-            size = rep(abs(d@s * lam[, j]), each = length(f))
+            f = f, change = 100 * (exp(rep(effect, each = length(f)) * f) - 1),
+            strong = rep(abs(effect) >= sizes[min(top, length(sizes))], each = length(f))
         )
     }) |> list_rbind()
 }
@@ -301,12 +295,8 @@ sweep_data <- function(d, step, factors, range) {
 plot_sweep <- function(step, d, factors = 1:2, range = c(-2, 2), top = 3L) {
     k <- dim(d@lambda)[2]
     if (!all(factors %in% seq_len(k))) fail("factors must be among 1..", k)
-    dat <- sweep_data(d, step, factors, range)
     # only the strongest markers per factor get the accent and a label
-    dat$strong <- ave(dat$size, dat$factor, dat$marker, FUN = max) >= ave(
-        dat$size, dat$factor,
-        FUN = function(v) sort(unique(v), decreasing = TRUE)[min(top, length(unique(v)))]
-    )
+    dat <- sweep_data(d, step, factors, range, top)
     ends <- dat[dat$f == range[2], ]
     ggplot(dat, aes(f, change, group = marker)) +
         geom_hline(yintercept = 0, colour = GREY, linewidth = 0.25) +

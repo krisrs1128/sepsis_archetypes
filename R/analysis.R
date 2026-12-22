@@ -4,7 +4,6 @@ library(purrr)
 library(glue)
 library(fs)
 library(jsonlite, include.only = c("read_json", "write_json"))
-library(posterior, include.only = c("ess_bulk", "mcse_mean", "rhat"))
 
 # ---- scores and loadings ------------------------------------------------------
 
@@ -12,7 +11,7 @@ library(posterior, include.only = c("ess_bulk", "mcse_mean", "rhat"))
 #'
 #' (step, draws) -> matrix n x k
 score_matrix <- function(step, d) {
-    m <- apply(d@f, c(1, 2), mean)
+    m <- draw_mean(d@f)
     rownames(m) <- rownames(step@y)
     m
 }
@@ -21,22 +20,16 @@ score_matrix <- function(step, d) {
 #'
 #' (draws, int) -> matrix n x k
 top_probability <- function(d, top = 10L) {
-    k <- dim(d@f)[2]
-    # vapply kept: strict numeric columns, one per factor
-    out <- vapply(seq_len(k), function(j) {
-        rowMeans(apply(d@f[, j, ], 2, function(x) rank(-x) <= top))
-    }, numeric(dim(d@f)[1]))
-    matrix(out, nrow = dim(d@f)[1])
+    in_top <- apply(d@f, c(2, 3), \(x) rank(-x) <= top) # n x k x T
+    rowMeans(in_top, dims = 2)
 }
 
 #' Scores table with one row per patient and factor.
 #'
 #' (step, draws, int) -> data.frame
 scores_table <- function(step, d, top = 10L) {
-    n <- dim(d@f)[1]
-    k <- dim(d@f)[2]
     p_top <- top_probability(d, top)
-    map(seq_len(k), \(j) {
+    map(seq_len(dim(d@f)[2]), \(j) {
         a <- d@f[, j, ]
         data.frame(
             patient = rownames(step@y), factor = j, mean = rowMeans(a),
@@ -50,9 +43,7 @@ scores_table <- function(step, d, top = 10L) {
 #'
 #' (step, draws) -> data.frame
 loadings_table <- function(step, d) {
-    p <- dim(d@lambda)[1]
-    k <- dim(d@lambda)[2]
-    map(seq_len(k), \(j) {
+    map(seq_len(dim(d@lambda)[2]), \(j) {
         a <- d@lambda[, j, ]
         data.frame(
             marker = step@markers, factor = j, mean = rowMeans(a),
@@ -68,10 +59,8 @@ loadings_table <- function(step, d) {
 #' (step, draws, int) -> matrix n x p
 residual_matrix <- function(step, d, n_use = 500L) {
     idx <- unique(round(seq(1, dim(d@theta)[3], length.out = n_use)))
-    acc <- map(idx, \(t) {
-        th <- matrix(d@theta[, , t], nrow = dim(d@theta)[1])
-        scaled_residual(step, th, d@s)
-    }) |> reduce(`+`)
+    acc <- map(idx, \(t) scaled_residual(step, draw_at(d, t)$theta, d@s)) |>
+        reduce(`+`)
     acc <- acc / length(idx)
     dimnames(acc) <- list(rownames(step@y), step@markers)
     acc
@@ -80,10 +69,7 @@ residual_matrix <- function(step, d, n_use = 500L) {
 #' Smallest bulk ESS over the loadings after alignment.
 #'
 #' (draws) -> number
-ess_lambda <- function(d) {
-    flat <- t(matrix(d@lambda, prod(dim(d@lambda)[1:2]), dim(d@lambda)[3]))
-    min(apply(flat, 2, function(v) suppressWarnings(ess_bulk(v))))
-}
+ess_lambda <- function(d) min_ess(flatten_draws(d@lambda))
 
 # ---- stability of refits ------------------------------------------------------
 
@@ -137,7 +123,7 @@ stability_table <- function(ref, alt, min_rho = 0.9, min_overlap = 7L, top = 10L
 step_with_factors <- function(step, k) {
     pr <- step@prior
     pr$k <- as.integer(k)
-    step(step@y, step@x, step@form, step@markers, step@d_lab, pr)
+    modify_step(step, prior = pr)
 }
 
 #' Activation with the prior sd of log d set to `sd` (near zero fixes d).
@@ -146,32 +132,25 @@ step_with_factors <- function(step, k) {
 step_with_fixed_d <- function(step, sd = 1e-3) {
     pr <- step@prior
     pr$theta_sd[, 1] <- sd
-    step(step@y, step@x, step@form, step@markers, step@d_lab, pr)
+    modify_step(step, prior = pr)
 }
 
 #' The step with the patients named in `ids` removed.
 #'
 #' (step, character) -> step
 drop_patients <- function(step, ids) {
-    keep <- which(!rownames(step@y) %in% ids)
-    x <- if (is.null(step@x)) NULL else step@x[keep, , drop = FALSE]
-    step(step@y[keep, , drop = FALSE], x, step@form, step@markers, step@d_lab, step@prior)
+    subset_step(step, !rownames(step@y) %in% ids)
 }
 
 #' The same three steps with no Winsorizing at all.
 #'
-#' (data.frame, numeric) -> list of steps
-unclipped_steps <- function(df, d_lab) {
-    mk <- master_markers(df)
-    g <- function(kind) marker_matrix(df, kind, mk)
-    log_p <- log(g("plasma"))
-    log_l <- log(g("lumen"))
-    ok <- complete.cases(g("NO"), g("DT"))
-    sd <- level_contrast(log(g("NO")[ok, ]), log(g("DT")[ok, ]))
+#' (data.frame) -> list of steps
+unclipped_steps <- function(df) {
+    m <- master_quantities(df)
     list(
-        activation = step(log_l, log_p, "activation", mk, unname(d_lab)),
-        level = build_level(sd$S, log_l[ok, ]),
-        response = build_response(sd$delta)
+        activation = step(m$log_l, m$log_p, "activation", m$markers, unname(m$d_lab)),
+        level = build_level(m$S, m$log_l_drug),
+        response = build_response(m$delta)
     )
 }
 
@@ -184,7 +163,7 @@ variant_steps <- function(steps, raw, variant, drop_ids = c("#0002", "#0095"), k
         drop_extremes = map(steps, drop_patients, ids = drop_ids),
         unclipped = raw,
         fixed_d = list(activation = step_with_fixed_d(steps$activation)),
-        stop(glue("unknown variant: {variant}"), call. = FALSE)
+        fail(glue("unknown variant: {variant}"))
     )
 }
 

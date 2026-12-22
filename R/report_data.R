@@ -217,8 +217,7 @@ max_rhat_matrix <- function(m) {
 #' (list of draws) -> number
 max_rhat_fits <- function(fits) {
     max(map_dbl(fits, \(d) {
-        lam <- t(matrix(d@lambda, prod(dim(d@lambda)[1:2]), dim(d@lambda)[3]))
-        max(max_rhat_matrix(lam), map_dbl(param_matrices(d), max_rhat_matrix))
+        max(max_rhat_matrix(flatten_draws(d@lambda)), map_dbl(param_matrices(d), max_rhat_matrix))
     }))
 }
 
@@ -259,7 +258,7 @@ build_summary <- function(root = ".") {
     unclipped <- readRDS(path(res, "fits", "activation_unclipped.rds"))
     table4 <- read.csv(path(root, "notes", "table4.csv"), stringsAsFactors = FALSE)
     # one block of keys per report section
-    out <- list(
+    list(
         diagnostics = diagnostics_keys(fit, sprintf("%.4f", max_rhat_fits(fits))),
         winsor = winsor_keys(root, fits$activation, unclipped),
         validation = validation_keys(table4),
@@ -274,27 +273,16 @@ build_summary <- function(root = ".") {
         ppc = ppc_keys(csv("ppc")),
         refit = refit_keys(csv("stability_verdict"), csv("stability"))
     )
-    out
 }
 
 #' Clipped residual count and score agreement of clipped vs unclipped fits.
 #'
 #' (string, draws, draws) -> list
 winsor_keys <- function(root, clipped_fit, unclipped_fit) {
-    steps <- readRDS(path(root, "data", "processed", "activation.rds"))
-    # first spreadsheet in data/, ignoring "~" lock files
-    files <- dir_ls(path(root, "data"))
-    xlsx <- files[str_detect(path_file(files), "^[^~].*xlsx")][1]
-    df <- read_master(as.character(xlsx))
-    prep <- prepare_steps(df)
-    sc <- function(d) apply(d@f, c(1, 2), mean)
+    activation <- readRDS(path(root, "data", "processed", "activation.rds"))
+    prep <- prepare_steps(read_master(master_path(path(root, "data"))))
     list(
-        n_clipped = unname(prep$clipped[["activation"]]), n_values = length(steps@y),
-        score_cor = min_score_cor(sc(clipped_fit), sc(unclipped_fit))
+        n_clipped = unname(prep$clipped[["activation"]]), n_values = length(activation@y),
+        score_cor = min_score_cor(draw_mean(clipped_fit@f), draw_mean(unclipped_fit@f))
     )
 }
-
-#' Writes summary.json.
-#'
-#' (list, string) -> string
-write_summary_json <- function(summary, path) write_summary(summary, path)
