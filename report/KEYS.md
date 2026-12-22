@@ -43,3 +43,32 @@ Each `{{result:<key>}}` is read from `data/results/summary.json`; dots walk nest
 | ppc.max_influence | Predictive check: influence of the most extreme patient |
 | refit.stable_count | Number of refit findings marked stable |
 | refit.unstable_count | Number of refit findings marked unstable |
+| validation.sbc_fixed_s | KS p<0.01 counts when SBC fixes the noise scale from data |
+| validation.indep_abs_cor | Median absolute rank correlation, independent simulation |
+| validation.noise_share_p95 | 95th percentile of the pure-noise largest share |
+| validation.min_ess_sim | Smallest ESS over simulated fits |
+| validation.rust_r_real_z | Largest |z| of Rust vs R on real activation data |
+| loadings.activation_factor1_raw_top | Top 5 raw loadings, activation factor 1 |
+| loadings.activation_factor2_raw_top | Top 5 raw loadings, activation factor 2 |
+| loadings.level_factor1_top | Top markers, level factor 1 |
+| loadings.level_factor2_top | Top markers, level factor 2 |
+| loadings.response_factor1_top | Top markers, response factor 1 |
+| loadings.response_factor2_top | Top markers, response factor 2 |
+| noise.level_max_share | Largest share explained, level step, real fit |
+| noise.response_max_share | Largest share explained, response step, real fit |
+| patients.cytokine_standouts | Stand-out patient IDs and probabilities, cytokine factor (rendered file only) |
+| patients.endothelial_standouts | Same, endothelial factor |
+| avg.spearman_cytokine | Rank correlation of cytokine factor with simple average |
+| avg.spearman_endothelial | Rank correlation of endothelial factor with simple average |
+| avg.n_changed_cytokine | Patients whose rank changes, cytokine |
+| avg.n_changed_endothelial | Patients whose rank changes, endothelial |
+| clinical.n_tests | Number of clinical association tests |
+| clinical.min_holm_p | Smallest Holm-adjusted p-value |
+| clinical.min_raw_p | Smallest unadjusted p-value |
+| clinical.n_bh_below_01 | Tests with BH-adjusted p below 0.1 |
+| clinical.n_raw_below_05 | Tests with unadjusted p below 0.05 |
+| clinical.top_variable | Clinical variable of the smallest adjusted p |
+| clinical.top_score | Score of the smallest adjusted p |
+| ppc.cor_arms_p / _range | p-value and 90% replicate range, same for frac_rise_drug, skewness, marker_cor, max_influence (suffix `_p`, `_range`) |
+| refit.factors3_activation_rho / _overlap | Unstable 3-factor refit, activation: Spearman and shared top-10 count |
+| refit.factors3_level_rho / _overlap | Same, level |

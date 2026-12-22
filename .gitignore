@@ -10,3 +10,4 @@ docs/checks/output/
 .Rhistory
 .RData
 target/
+report/report.rendered.md
