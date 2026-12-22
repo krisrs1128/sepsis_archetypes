@@ -9,7 +9,8 @@ params:
   n_sbc: 300
   iter: 2000
   burn: 1000
-  cache: "../data/processed/validate-cache.rds"
+  cache: "../data/results/validation/cache.rds"
+  fitter: "rust"
 execute:
   echo: false
   warning: false
@@ -17,19 +18,21 @@ execute:
 
 ```{r}
 #| include: false
+if (params$fitter == "rust") suppressMessages(devtools::load_all("../stepfactor", quiet = TRUE))
 for (f in list.files("../R", full.names = TRUE)) source(f)
+fitter <- if (params$fitter == "rust") fit_step else fit_reference
 # long runs are cached; set run_long: true to recompute
 if (!params$run_long && file.exists(params$cache)) {
     res <- readRDS(params$cache)
 } else if (params$run_long) {
     forms <- c("activation", "level", "response")
     res <- list(
-        recovery = lapply(setNames(forms, forms), recovery_study,
+        recovery = lapply(setNames(forms, forms), recovery_study, fitter = fitter,
             n_sims = params$n_sims, iter = params$iter, burn = params$burn),
-        sbc = lapply(setNames(forms, forms), sbc_ranks,
+        sbc = lapply(setNames(forms, forms), sbc_ranks, fitter = fitter,
             n_sims = params$n_sbc, iter = params$iter, burn = params$burn),
-        independence = independence_study(params$n_sims, iter = params$iter, burn = params$burn),
-        noise = noise_study("activation", params$n_sims, iter = params$iter, burn = params$burn)
+        independence = independence_study(params$n_sims, fitter = fitter, iter = params$iter, burn = params$burn),
+        noise = noise_study("activation", params$n_sims, fitter = fitter, iter = params$iter, burn = params$burn)
     )
     dir.create(dirname(params$cache), showWarnings = FALSE)
     saveRDS(res, params$cache)
@@ -54,7 +57,7 @@ do.call(rbind, lapply(names(res$recovery), function(f) {
 
 ## Simulation-based calibration
 
-Kolmogorov-Smirnov p-values for uniform ranks of the rotation-free parameters. A few small values among many are expected by chance.
+Kolmogorov-Smirnov p-values for uniform ranks of the rotation-free parameters. The sampler fixes the noise scale $s$ from the data, which the prior does not include, so the ranks here are computed with the true $s$ supplied (`known_scale`). With $s$ fixed from the data instead, the noise-variance parameters show small p-values (see `notes/validation-summary.md`). A few small values among many are expected by chance.
 
 ```{r}
 #| eval: !expr '!is.null(res)'
@@ -78,4 +81,18 @@ Compare with the same number from the real fit.
 ```{r}
 #| eval: !expr '!is.null(res)'
 noise_summary(res$noise)
+```
+
+## Rust and R samplers agree
+
+```{r}
+#| eval: !expr '!is.null(res) && !is.null(res$agreement)'
+res$agreement
+```
+
+## Plan section 4 table
+
+```{r}
+#| eval: !expr 'file.exists("../data/results/validation/table4.csv")'
+read.csv("../data/results/validation/table4.csv")
 ```

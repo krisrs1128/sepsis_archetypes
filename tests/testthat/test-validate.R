@@ -201,3 +201,11 @@ test_that("make_folds balances patients across folds", {
     f <- make_folds(50L, 5L, seed = 1L)
     expect_equal(as.vector(table(f)), rep(10L, 5))
 })
+
+test_that("with_known_scale replaces the fixed scale and restores it", {
+    st <- readRDS(test_path("..", "fixtures", "response_step.rds"))
+    s <- rep(0.5, ncol(st@y))
+    ns <- environment(with_known_scale)
+    expect_equal(with_known_scale(s, ns$fixed_scale(st)), s)
+    expect_false(isTRUE(all.equal(ns$fixed_scale(st), s)))
+})

@@ -1,0 +1,24 @@
+"test","value","threshold","pass"
+"activation score correlation (median)","0.953",">= 0.9",TRUE
+"response score correlation (median)","0.956",">= 0.88",TRUE
+"activation 90% coverage d_a","0.892","0.85 to 0.95",TRUE
+"level 90% coverage d_a","0.9","0.85 to 0.95",TRUE
+"response 90% coverage d_a","0.887","0.85 to 0.95",TRUE
+"activation SBC, 300 datasets, KS p<0.01 count","0 of 48 (min p 0.037)","no clear departure (expected ~0.5 by chance)",TRUE
+"level SBC, 300 datasets, KS p<0.01 count","2 of 48 (min p 0.0035)","no clear departure (expected ~0.5 by chance)",TRUE
+"response SBC, 300 datasets, KS p<0.01 count","1 of 36 (min p 0.0039)","no clear departure (expected ~0.5 by chance)",TRUE
+"activation SBC with s fixed from data (diagnostic)","2 of 48 (min p 7.2e-05)","informational",NA
+"level SBC with s fixed from data (diagnostic)","3 of 48 (min p 1.7e-05)","informational",NA
+"response SBC with s fixed from data (diagnostic)","4 of 36 (min p 0.0012)","informational",NA
+"independence, mean Spearman rho","0.005","near 0",TRUE
+"independence, median |rho|","0.091","near 0 (null scale ~0.1 at n=50)",TRUE
+"pure noise max share, median","0.388","reported (plan seen 0.42)",NA
+"pure noise max share, p95","0.606","reported (plan seen 0.65)",NA
+"activation min ESS over 40 fits","898",">= 400",TRUE
+"level min ESS over 40 fits","2078",">= 400",TRUE
+"response min ESS over 40 fits","2333",">= 400",TRUE
+"Rust vs R, fixture_activation max |z|","1.85","< 4",TRUE
+"Rust vs R, fixture_level max |z|","1.89","< 4",TRUE
+"Rust vs R, fixture_response max |z|","1.94","< 4",TRUE
+"Rust vs R, sim_activation max |z|","1.71","< 4",TRUE
+"Rust vs R, real_activation max |z|","3.15","< 4",TRUE

@@ -121,17 +121,36 @@ sbc_targets <- function(d) {
     unlist(lapply(pm, function(m) m[1, ]))
 }
 
+# (numeric p, expression) -> value; evaluates `code` with the fixed noise scale of the
+# samplers replaced by `s`, then restores it. Used only to test calibration given s.
+with_known_scale <- function(s, code) {
+    env <- environment(fixed_scale)
+    orig <- get("fixed_scale", envir = env)
+    locked <- bindingIsLocked("fixed_scale", env)
+    if (locked) unlockBinding("fixed_scale", env)
+    assign("fixed_scale", function(step) s, envir = env)
+    on.exit({
+        assign("fixed_scale", orig, envir = env)
+        if (locked) lockBinding("fixed_scale", env)
+    })
+    force(code)
+}
+
 # (string, ...) -> matrix n_sims x (p (q + 2)); ranks in (0, 1) of prior draws among
-# thinned posterior draws; the sampler fixes s from the data, so uniformity is approximate
+# thinned posterior draws. The sampler fixes s from the data, which the prior does not
+# include, so ranks are only approximately uniform (psi is distorted). With
+# known_scale = TRUE the sampler is given the true s, the exact calibration test.
 sbc_ranks <- function(form, n_sims = 300L, n = 50L, p = 12L, fitter = fit_reference,
-                      iter = 2000L, burn = 1000L, thin = 10L, seed0 = 1000L) {
+                      iter = 2000L, burn = 1000L, thin = 10L, seed0 = 1000L,
+                      known_scale = TRUE) {
     rows <- lapply(seq_len(n_sims), function(i) {
         set.seed(seed0 + i)
         shell <- sbc_shell(form, n, p)
         s <- stats::runif(p, 0.3, 0.6)
         truth <- draw_prior(shell, s, 1L)
         sim <- with_outcome(shell, sim_outcome(shell, truth, 1L, truth@f[, , 1]))
-        d <- fitter(sim, iter = iter, burn = burn, seed = seed0 + i)
+        fit <- function() fitter(sim, iter = iter, burn = burn, seed = seed0 + i)
+        d <- if (known_scale) with_known_scale(s, fit()) else fit()
         keep <- seq(1L, dim(d@lambda)[3], by = thin)
         thinned <- draws(
             d@lambda[, , keep, drop = FALSE], d@psi[keep, , drop = FALSE],
