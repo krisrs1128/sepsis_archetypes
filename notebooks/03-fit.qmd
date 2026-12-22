@@ -1,0 +1,157 @@
+---
+title: "03 Fit the three steps and refit"
+format:
+  html:
+    embed-resources: true
+    fig-width: 10
+    fig-height: 6
+execute:
+  echo: false
+  warning: false
+---
+
+```{r}
+#| include: false
+# stepfactor is the compiled Rust sampler; build it first (see the top of R/fit.R)
+suppressMessages(devtools::load_all("../stepfactor", quiet = TRUE))
+for (f in list.files("../R", full.names = TRUE)) source(f)
+out <- "../data/results"
+ITER <- 50000L
+BURN <- 5000L
+df <- read_master(list.files("../data", pattern = "^[^~].*xlsx", full.names = TRUE)[1])
+steps <- list(
+    activation = readRDS("../data/processed/activation.rds"),
+    level = readRDS("../data/processed/level.rds"),
+    response = readRDS("../data/processed/response.rds")
+)
+d_lab <- steps$activation@d_lab
+summary <- list(settings = list(iter = ITER, burn = BURN, seed = 1L, stable_rho = 0.9, stable_overlap = 7L, top = 10L))
+```
+
+## Main fits
+
+Two factors per step, `fit_step` (Rust), `r ITER` iterations, `r BURN` discarded.
+
+```{r}
+fits <- fit_steps(steps, ITER, BURN, seed = 1L)
+ess <- do.call(rbind, lapply(fits, ess_summary))
+ess <- cbind(ess, lambda = vapply(fits, ess_lambda, numeric(1)))
+ess <- cbind(ess, min_all = apply(ess[, c("theta", "psi", "communality", "lambda")], 1, min))
+round(ess)
+```
+
+```{r}
+ess_ok <- all(ess[, "min_all"] >= 400)
+summary$ess <- list(
+    per_step = lapply(rownames(ess) |> setNames(rownames(ess)), function(nm) as.list(round(ess[nm, ], 1))),
+    threshold = 400, all_ok = ess_ok
+)
+dir.create(out, showWarnings = FALSE, recursive = TRUE)
+dir.create(file.path(out, "fits"), showWarnings = FALSE)
+for (nm in names(fits)) saveRDS(fits[[nm]], file.path(out, "fits", paste0(nm, ".rds")))
+```
+
+All steps reach the target of 400 effective samples: **`r ess_ok`**. Smallest ESS over every parameter group: `r round(min(ess[, "min_all"]))`.
+
+## Saved tables
+
+```{r}
+tabs <- lapply(names(steps), function(nm) {
+    sc <- scores_table(steps[[nm]], fits[[nm]])
+    r <- residual_matrix(steps[[nm]], fits[[nm]])
+    lt <- loadings_table(steps[[nm]], fits[[nm]])
+    write_result(cbind(step = nm, lt), paste0("loadings_", nm), out)
+    write_result(cbind(step = nm, sc), paste0("scores_", nm), out)
+    write_result(data.frame(patient = rownames(r), r, check.names = FALSE), paste0("residuals_", nm), out)
+    write_result(cbind(step = nm, sc[, c("patient", "factor", "p_top")]), paste0("top10_", nm), out)
+    lt
+})
+names(tabs) <- names(steps)
+```
+
+Loadings on the scale of the log concentration (`scaled` = s times the loading), the markers that carry each factor:
+
+```{r}
+lod <- do.call(rbind, Map(cbind, step = names(tabs), tabs))
+lod$abs <- abs(lod$scaled)
+top_l <- do.call(rbind, lapply(split(lod, list(lod$step, lod$factor)), function(x) head(x[order(-x$abs), c("step", "factor", "marker", "scaled")], 4)))
+rownames(top_l) <- NULL
+top_l$scaled <- round(top_l$scaled, 2)
+top_l
+```
+
+```{r}
+comm <- lapply(fits, function(d) round(colMeans(communality(d)), 2))
+summary$communality <- comm
+summary$loadings_top <- split(top_l, paste(top_l$step, top_l$factor))
+```
+
+Top-10 certainty per step (patients with probability above 0.8 or between 0.2 and 0.8 of being in the top 10):
+
+```{r}
+cert <- do.call(rbind, lapply(names(fits), function(nm) {
+    p <- top_probability(fits[[nm]], 10L)
+    data.frame(step = nm, factor = seq_len(ncol(p)), confident = colSums(p > 0.8), uncertain = colSums(p > 0.2 & p < 0.8))
+}))
+cert
+summary$top10_certainty <- cert
+```
+
+```{r}
+plot_patients(steps$activation, fits$activation)
+```
+
+```{r}
+plot_sweep(steps$activation, fits$activation)
+```
+
+## Refits and stability
+
+A refit is **stable** when each reference factor has a matched refit factor (best absolute correlation, sign fixed) with Spearman rank correlation of scores at least `r summary$settings$stable_rho` and at least `r summary$settings$stable_overlap` of the 10 highest patients shared. Both are computed on the patients that the two fits have in common. Otherwise the factor is **unstable**. A refit is stable when all reference factors are stable.
+
+```{r}
+variants <- c("factors3", "drop_extremes", "unclipped", "fixed_d")
+raw <- unclipped_steps(df, d_lab)
+refits <- list()
+stab <- list()
+for (v in variants) {
+    vs <- variant_steps(steps, raw, v)
+    refits[[v]] <- fit_steps(vs, ITER, BURN, seed = 2L)
+    stab[[v]] <- do.call(rbind, lapply(names(vs), function(nm) {
+        cbind(variant = v, step = nm, stability_table(
+            score_matrix(steps[[nm]], fits[[nm]]), score_matrix(vs[[nm]], refits[[v]][[nm]]),
+            summary$settings$stable_rho, summary$settings$stable_overlap, 10L
+        ))
+    }))
+}
+stab <- do.call(rbind, stab)
+rownames(stab) <- NULL
+stab$rho <- round(stab$rho, 3)
+write_result(stab, "stability", out)
+stab
+```
+
+```{r}
+verdict <- aggregate(stable ~ variant + step, stab, all)
+verdict$label <- ifelse(verdict$stable, "stable", "unstable")
+write_result(verdict, "stability_verdict", out)
+summary$refits <- list(table = stab, verdict = verdict)
+ess_refit <- do.call(rbind, lapply(names(refits), function(v) {
+    data.frame(variant = v, step = names(refits[[v]]), min_ess = vapply(refits[[v]], function(d) min(ess_summary(d)[["min"]], ess_lambda(d)), numeric(1)))
+}))
+ess_refit$min_ess <- round(ess_refit$min_ess)
+summary$refits$ess <- ess_refit
+verdict[, c("variant", "step", "label")]
+ess_refit
+```
+
+```{r}
+# 3-factor fits: which extra factor does the third add? shared variance share
+k3 <- lapply(refits$factors3, function(d) round(colMeans(communality(d)), 2))
+summary$communality_k3 <- k3
+saveRDS(refits$fixed_d$activation, file.path(out, "fits", "activation_fixed_d.rds"))
+saveRDS(refits$unclipped$activation, file.path(out, "fits", "activation_unclipped.rds"))
+saveRDS(refits$drop_extremes, file.path(out, "fits", "drop_extremes.rds"))
+saveRDS(refits$factors3, file.path(out, "fits", "factors3.rds"))
+write_summary(summary, file.path(out, "summary_fit.json"))
+```

@@ -1,0 +1,159 @@
+---
+title: "04 Check the fits and relate them to outside data"
+format:
+  html:
+    embed-resources: true
+    fig-width: 10
+    fig-height: 6
+execute:
+  echo: false
+  warning: false
+---
+
+```{r}
+#| include: false
+suppressMessages(devtools::load_all("../stepfactor", quiet = TRUE))
+for (f in list.files("../R", full.names = TRUE)) source(f)
+out <- "../data/results"
+df <- read_master(list.files("../data", pattern = "^[^~].*xlsx", full.names = TRUE)[1])
+steps <- list(
+    activation = readRDS("../data/processed/activation.rds"),
+    level = readRDS("../data/processed/level.rds"),
+    response = readRDS("../data/processed/response.rds")
+)
+fits <- lapply(names(steps), function(nm) readRDS(file.path(out, "fits", paste0(nm, ".rds"))))
+names(fits) <- names(steps)
+scores <- lapply(names(steps), function(nm) score_matrix(steps[[nm]], fits[[nm]]))
+names(scores) <- names(steps)
+summary <- list()
+```
+
+## 1. Posterior predictive checks
+
+The level fit is given the observed lumen values, so it simulates NO and DT levels for the same patients. The response fit simulates the change. Both are combined into NO and DT arms, and nine statistics are computed for each of 500 replicated experiments and for the data. The p-value is two-sided with a +1 correction. The data are the Winsorized values the model was fitted to.
+
+```{r}
+arms <- recover_arms(steps$level@y, steps$response@y)
+observed <- arm_stats(arms$no, arms$dt)
+reps <- ppc_replicates(steps$level, fits$level, steps$response, fits$response, 500L, seed = 1L)
+ppc <- ppc_summary(observed, reps)
+ppc[, -1] <- round(ppc[, -1], 3)
+write_result(ppc, "ppc", out)
+summary$ppc <- ppc
+ppc
+```
+
+Statistics: `cor_arms` median correlation of NO and DT across patients per marker; `frac_up` share of values that rise with drug; `markers_up` share of markers whose mean rises; `skew_no`, `skew_delta` median absolute skewness; `cor_within_no` mean absolute correlation between markers; `max_z_no`, `max_z_delta` the largest standardized value (influence of the most extreme patient); `pc1_top_share` the share of the first principal component of NO that comes from the single most influential patient.
+
+```{r}
+#| fig-height: 7
+plot_no_dt(steps$level, fits$level, steps$response, fits$response, 20L, seed = 1L)
+```
+
+```{r}
+#| fig-height: 7
+plot_predictive(steps$response, fits$response, 20L, seed = 1L)
+```
+
+```{r}
+#| fig-height: 7
+plot_predictive(steps$level, fits$level, 20L, seed = 1L)
+```
+
+```{r}
+#| fig-height: 7
+plot_curve(steps$activation, fits$activation, 300L, seed = 1L)
+```
+
+## 2. Stability of the refits
+
+Criteria are set in notebook 03: Spearman correlation of matched scores at least 0.9 and at least 7 of the 10 highest patients shared.
+
+```{r}
+stab <- utils::read.csv(file.path(out, "stability.csv"))
+verdict <- utils::read.csv(file.path(out, "stability_verdict.csv"))
+summary$stability <- list(table = stab, verdict = verdict)
+knitr::kable(verdict[, c("variant", "step", "label")])
+```
+
+```{r}
+knitr::kable(stab)
+```
+
+## 3. Activation against the collaborators' averages
+
+The simple scores are the mean of capped robust z-scores of asinh(`_secreted` / median) over the cytokines (TNFa, IL6, IL8, IL1b, IL18) and the endothelial markers (vWFA2, thromb, sVCAM1, sTNFR1). The model score for each average is the activation factor with the highest absolute rank correlation to it. A patient is listed when its rank (1 = highest) moves by at least 10 places or when it enters or leaves the top 10.
+
+```{r}
+avg <- secreted_averages(
+    df, c("TNFa", "IL6", "IL8", "IL1b", "IL18"), c("vWFA2", "thromb", "sVCAM1", "sTNFR1")
+)
+common <- intersect(rownames(avg), rownames(scores$activation))
+rho <- stats::cor(scores$activation[common, ], avg[common, ], method = "spearman")
+rownames(rho) <- paste0("activation_f", 1:2)
+round(rho, 2)
+```
+
+```{r}
+changes <- lapply(colnames(avg), function(a) {
+    j <- which.max(abs(rho[, a]))
+    model <- sign(rho[j, a]) * scores$activation[common, j]
+    tab <- rank_change_table(model, avg[common, a], min_shift = 10L, top = 10L)
+    cbind(average = a, factor = j, tab)
+})
+changes <- do.call(rbind, changes)
+write_result(changes, "ranking_changes", out)
+chg <- changes[changes$changed, ]
+chg[order(chg$average, -abs(chg$shift)), c("average", "factor", "patient", "rank_model", "rank_avg", "shift")]
+```
+
+```{r}
+summary$averages <- list(
+    spearman = as.data.frame(rho), n_changed = as.list(table(changes$average[changes$changed])),
+    changed = chg, matched_factor = as.list(tapply(changes$factor, changes$average, unique))
+)
+```
+
+## 4. Patients that stand out
+
+Probability of being in the top 10 on an activation factor, patients above 0.8:
+
+```{r}
+top <- lapply(1:2, function(j) {
+    p <- top_probability(fits$activation, 10L)[, j]
+    data.frame(factor = j, patient = rownames(steps$activation@y), p_top = round(p, 2))[p > 0.8, ]
+})
+top <- do.call(rbind, top)
+top <- top[order(top$factor, -top$p_top), ]
+write_result(top, "standout_activation", out)
+summary$standout_activation <- top
+top
+```
+
+## 5. Clinical variables (exploratory)
+
+Scores from all three steps (posterior mean) against ARDS, survival, AKI, RRT, subphenotype, Coverage and the direct plasma assays. These were not used in fitting. Two-level outcomes: Wilcoxon test and AUC. Continuous outcomes: Spearman. All tests, across all variables and scores, are adjusted together with Holm (family-wise error) and with Benjamini-Hochberg (false discovery rate). **We treat BH as primary, and report Holm beside it.** The same patients were used to choose and assess the models, so all results are exploratory.
+
+```{r}
+vars <- c(
+    "ARDS", "Survival", "AKI", "RRT", "Subphenotype", "Coverage_NO", "Coverage_DT",
+    "DNaseActivity", "DNaseConc", "TLR9stim", "IL18stim", "mtDNA"
+)
+clin <- clinical_table(df, vars)
+sc <- combine_scores(scores, rownames(clin))
+assoc <- clinical_associations(sc, clin)
+write_result(assoc, "clinical_associations", out)
+assoc[, c("effect", "p", "p_holm", "p_bh")] <- round(assoc[, c("effect", "p", "p_holm", "p_bh")], 4)
+summary$clinical <- list(
+    n_tests = sum(!is.na(assoc$p)), method_primary = "BH", method_secondary = "Holm",
+    smallest_p_bh = min(assoc$p_bh, na.rm = TRUE), table = assoc,
+    n_bh_below_0.1 = sum(assoc$p_bh < 0.1, na.rm = TRUE)
+)
+head(assoc, 15)
+```
+
+Tests with adjusted p below 0.1 (BH): **`r summary$clinical$n_bh_below_0.1`** of `r summary$clinical$n_tests`.
+
+```{r}
+write_summary(summary, file.path(out, "summary_check.json"))
+```
