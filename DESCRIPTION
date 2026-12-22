@@ -4,6 +4,6 @@ Version: 0.0.0.9000
 Description: Contracts, simulator and reference sampler for the step factor models.
 License: MIT + file LICENSE
 Encoding: UTF-8
-Imports: S7
+Imports: S7, purrr, glue, stringr, fs, ggplot2, jsonlite, posterior, loo, readxl
 Suggests: testthat (>= 3.0.0)
 Config/testthat/edition: 3

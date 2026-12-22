@@ -238,6 +238,7 @@ data/processed/      the only link from preparation to modelling
 ## 6. Conventions
 
 - **Functions** do one thing and return one type, with types stated for inputs and outputs. Only class constructors check inputs.
+- **Style** ensures that code passes the styler package conventions with 4 space indentation
 - **Notebooks** source `R/` and define no functions.
 - **Modelling code** reads only `data/processed/`, never the Excel file.
 - **Comments** say why, in one line where possible.

@@ -1,9 +1,13 @@
-# Fit a step with the Rust sampler, align factors, and score new patients.
-# Build and load the compiled package first (from the repository root):
-#   Rscript -e 'rextendr::document("stepfactor"); devtools::load_all("stepfactor")'
-# then devtools::load_all() for this package. `fit_step` needs `stepfactor` attached.
+#' Fit a step with the Rust sampler, align factors, and score new patients.
+#' Build and load the compiled package first (from the repository root):
+#'   Rscript -e 'rextendr::document("stepfactor"); devtools::load_all("stepfactor")'
+#' then devtools::load_all() for this package. `fit_step` needs `stepfactor` attached.
 
-# (step) -> list; arguments of the sampler that depend only on the step
+library(purrr)
+
+#' Arguments of the sampler that depend only on the step.
+#'
+#' (step) -> list
 sampler_inputs <- function(step) {
     pr <- step@prior
     n <- nrow(step@y)
@@ -15,7 +19,9 @@ sampler_inputs <- function(step) {
     )
 }
 
-# (step, numeric p) -> list; start values from least squares and the leading singular vectors
+#' Start values from least squares and the leading singular vectors.
+#'
+#' (step, numeric p) -> list
 start_values <- function(step, s) {
     theta <- least_squares_theta(step)
     st <- init_factors(scaled_residual(step, theta, s), step@prior$k)
@@ -25,25 +31,32 @@ start_values <- function(step, s) {
     )
 }
 
-# (matrix p x k) -> matrix p x k; varimax of the leading rotation-invariant root, signs fixed
+#' Varimax of the leading rotation-invariant root, signs fixed.
+#'
+#' (matrix p x k, int) -> matrix p x k
 varimax_target <- function(mean_cov, k) {
     e <- eigen(mean_cov, symmetric = TRUE)
     root <- e$vectors[, seq_len(k)] %*% diag(sqrt(pmax(e$values[seq_len(k)], 0)), k)
-    target <- unclass(stats::varimax(root)$loadings)
+    target <- unclass(varimax(root)$loadings)
     sweep(target, 2, sign(colSums(target)), "*")
 }
 
-# (array p x k x T) -> matrix p x p; posterior mean of Lambda Lambda'
+#' Posterior mean of Lambda Lambda'.
+#'
+#' (array p x k x T) -> matrix p x p
 mean_loading_product <- function(lambda) {
     p <- dim(lambda)[1]
     flat <- matrix(lambda, p * dim(lambda)[2], dim(lambda)[3])
     k <- dim(lambda)[2]
-    Reduce(`+`, lapply(seq_len(dim(lambda)[3]), function(t) {
+    total <- map(seq_len(dim(lambda)[3]), \(t) {
         tcrossprod(matrix(flat[, t], p, k))
-    })) / dim(lambda)[3]
+    }) |> reduce(`+`)
+    total / dim(lambda)[3]
 }
 
-# (draws) -> draws; rotate every draw to the varimax of the posterior mean of Lambda Lambda'
+#' Rotate every draw to the varimax of the posterior mean of Lambda Lambda'.
+#'
+#' (draws) -> draws
 align_factors <- function(d) {
     k <- dim(d@lambda)[2]
     target <- varimax_target(mean_loading_product(d@lambda), k)
@@ -58,11 +71,13 @@ align_factors <- function(d) {
     draws(lambda, d@psi, d@theta, f, d@s, d@form)
 }
 
-# (step, int, int, int, int, bool) -> draws
-# Gibbs sampler in Rust; adaptive joint Metropolis for (log d, log c) during burn-in only.
-# n_mh Metropolis steps per sweep help the slow log d chain; align = TRUE applies varimax.
+#' Gibbs sampler in Rust; adaptive joint Metropolis for (log d, log c) during burn-in only.
+#' n_mh Metropolis steps per sweep help the slow log d chain; align = TRUE applies varimax.
+#'
+#' (step, int, int, int, int, bool) -> draws
 fit_step <- function(step, iter = 10000L, burn = 2000L, seed = 1L, n_mh = 5L,
                      align = TRUE) {
+    # inputs and start values, then the Rust sampler
     s <- fixed_scale(step)
     a <- sampler_inputs(step)
     pr <- step@prior
@@ -73,6 +88,7 @@ fit_step <- function(step, iter = 10000L, burn = 2000L, seed = 1L, n_mh = 5L,
         start_values(step, s), as.integer(iter), as.integer(burn),
         as.numeric(seed), as.integer(n_mh)
     )
+    # reshape the flat sampler output into draws
     keep <- iter - burn
     d <- draws(
         lambda = array(out$lambda, c(a$p, a$k, keep)),
@@ -81,12 +97,14 @@ fit_step <- function(step, iter = 10000L, burn = 2000L, seed = 1L, n_mh = 5L,
         f = array(out$f, c(a$n, a$k, keep)),
         s = s, form = step@form
     )
+    # optional varimax alignment
     if (align) align_factors(d) else d
 }
 
-# (step, draws, int or NULL) -> array n x k x T
-# Posterior scores of the patients in `step` given each draw of the parameters:
-# f_i | r_i ~ N(V Lambda' Psi^-1 r_i, V), V = (I + Lambda' Psi^-1 Lambda)^-1.
+#' Posterior scores of the patients in `step` given each draw of the parameters:
+#' f_i | r_i ~ N(V Lambda' Psi^-1 r_i, V), V = (I + Lambda' Psi^-1 Lambda)^-1.
+#'
+#' (step, draws, int or NULL) -> array n x k x T
 score_patients <- function(step, d, seed = NULL) {
     if (!is.null(seed)) set.seed(seed)
     k <- dim(d@lambda)[2]

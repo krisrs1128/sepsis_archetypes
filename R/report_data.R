@@ -2,13 +2,24 @@
 # One small function per group of keys; each takes plain data frames so it can be tested on tiny inputs.
 # Keys are documented in report/KEYS.md.
 
-# (data.frame, int, string, int) -> string; markers with the largest absolute loading on a factor
+library(purrr)
+library(glue)
+library(stringr)
+library(fs)
+library(posterior, include.only = c("ess_bulk", "mcse_mean", "rhat"))
+library(jsonlite, include.only = c("read_json", "write_json"))
+
+#' Markers with the largest absolute loading on a factor.
+#'
+#' (data.frame, int, string, int) -> string
 top_markers <- function(loadings, factor, col = "scaled", n = 4L) {
     x <- loadings[loadings$factor == factor, ]
-    paste(head(x$marker[order(-abs(x[[col]]))], n), collapse = ", ")
+    str_flatten(head(x$marker[order(-abs(x[[col]]))], n), ", ")
 }
 
-# (data.frame x3) -> list; top markers per factor and step (scaled loadings), raw top 5 for activation
+#' Top markers per factor and step (scaled loadings), raw top 5 for activation.
+#'
+#' (data.frame x3) -> list
 loadings_keys <- function(activation, level, response) {
     both <- function(d) c(top_markers(d, 1L), top_markers(d, 2L))
     lv <- both(level)
@@ -19,26 +30,32 @@ loadings_keys <- function(activation, level, response) {
         activation_factor1_raw_top = top_markers(activation, 1L, "mean", 5L),
         activation_factor2_raw_top = top_markers(activation, 2L, "mean", 5L),
         level_factor1_top = lv[1], level_factor2_top = lv[2],
-        level_top = paste0("factor 1: ", lv[1], "; factor 2: ", lv[2]),
+        level_top = as.character(glue("factor 1: {lv[1]}; factor 2: {lv[2]}")),
         response_factor1_top = rs[1], response_factor2_top = rs[2],
-        response_top = paste0("factor 1: ", rs[1], "; factor 2: ", rs[2])
+        response_top = as.character(glue("factor 1: {rs[1]}; factor 2: {rs[2]}"))
     )
 }
 
-# (data.frame, int, number, number) -> list; patients confidently and uncertainly in the top 10
+#' Patients confidently and uncertainly in the top 10.
+#'
+#' (data.frame, int, number, number) -> list
 top10_counts <- function(top10, factor, high = 0.8, low = 0.2) {
     p <- top10$p_top[top10$factor == factor]
     list(n80 = sum(p > high), n_uncertain = sum(p > low & p < high))
 }
 
-# (data.frame, int) -> string; "id (p), ..." for the stand-outs of one factor, highest first
+#' "id (p), ..." for the stand-outs of one factor, highest first.
+#'
+#' (data.frame, int) -> string
 standout_text <- function(standout, factor) {
     x <- standout[standout$factor == factor, ]
     x <- x[order(-x$p_top), ]
-    paste(sprintf("%s (%.2f)", x$patient, x$p_top), collapse = ", ")
+    str_flatten(glue("{x$patient} ({sprintf('%.2f', x$p_top)})"), ", ")
 }
 
-# (data.frame, data.frame, list) -> list; patient counts and stand-outs; matched = factor index per average
+#' Patient counts and stand-outs; matched = factor index per average.
+#'
+#' (data.frame, data.frame, list) -> list
 patient_keys <- function(top10, standout, matched) {
     cy <- top10_counts(top10, matched$cytokine)
     en <- top10_counts(top10, matched$endothelial)
@@ -54,7 +71,9 @@ patient_keys <- function(top10, standout, matched) {
     )
 }
 
-# (list) -> list; agreement of the model with the simple cytokine and endothelial averages
+#' Agreement of the model with the simple cytokine and endothelial averages.
+#'
+#' (list) -> list
 average_keys <- function(averages) {
     list(
         spearman_cytokine = averages$spearman$cytokine[1],
@@ -64,7 +83,9 @@ average_keys <- function(averages) {
     )
 }
 
-# (data.frame) -> list; adjusted p-values of the exploratory clinical associations
+#' Adjusted p-values of the exploratory clinical associations.
+#'
+#' (data.frame) -> list
 clinical_keys <- function(clinical) {
     best <- clinical[which.min(clinical$p_bh), ]
     list(
@@ -75,23 +96,29 @@ clinical_keys <- function(clinical) {
     )
 }
 
-# (data.frame) -> list; observed value, p-value and 90% range of the replicates for each statistic
+#' Observed value, p-value and 90% range of the replicates for each statistic.
+#'
+#' (data.frame) -> list
 ppc_keys <- function(ppc) {
     pick <- c(
         cor_arms = "cor_arms", frac_rise_drug = "frac_up", skewness = "skew_no",
         marker_cor = "cor_within_no", max_influence = "pc1_top_share"
     )
     out <- list()
+    # three keys per statistic: observed value, p-value, replicate range
     for (key in names(pick)) {
         r <- ppc[ppc$stat == pick[[key]], ]
         out[[key]] <- r$observed
-        out[[paste0(key, "_p")]] <- r$p
-        out[[paste0(key, "_range")]] <- sprintf("%.3g to %.3g", r$rep_q05, r$rep_q95)
+        out[[as.character(glue("{key}_p"))]] <- r$p
+        out[[as.character(glue("{key}_range"))]] <-
+            as.character(glue("{sprintf('%.3g', r$rep_q05)} to {sprintf('%.3g', r$rep_q95)}"))
     }
     out
 }
 
-# (data.frame, data.frame) -> list; stable and unstable refit counts and the 3-factor refit details
+#' Stable and unstable refit counts and the 3-factor refit details.
+#'
+#' (data.frame, data.frame) -> list
 refit_keys <- function(verdict, stability) {
     f3 <- stability[stability$variant == "factors3", ]
     detail <- function(step) {
@@ -108,56 +135,66 @@ refit_keys <- function(verdict, stability) {
     )
 }
 
-# (data.frame) -> list; value column of one test row, as given
+#' Rows of the validation table whose test name contains a pattern (fixed match); stops when none.
+#'
+#' (data.frame, string) -> data.frame
 table4_value <- function(table4, pattern) {
-    rows <- table4[grepl(pattern, table4$test, fixed = TRUE), ]
-    if (nrow(rows) == 0) stop("no table4 row matching: ", pattern, call. = FALSE)
+    rows <- table4[str_detect(table4$test, fixed(pattern)), ]
+    if (nrow(rows) == 0) fail(glue("no table4 row matching: {pattern}"))
     rows
 }
 
-# (data.frame) -> list; the validation results of notes/table4.csv
+#' The validation results of notes/table4.csv.
+#'
+#' (data.frame) -> list
 validation_keys <- function(table4) {
     val <- function(p) as.numeric(table4_value(table4, p)$value[1])
-    vals <- function(ps) vapply(ps, function(p) table4_value(table4, p)$value[1], "")
-    passed <- function(ps) all(vapply(ps, function(p) isTRUE(table4_value(table4, p)$pass[1]), NA))
-    strip <- function(x) trimws(sub("\\s*\\(.*$", "", x))
+    vals <- function(ps) map_chr(ps, \(p) table4_value(table4, p)$value[1])
+    passed <- function(ps) all(map_lgl(ps, \(p) isTRUE(table4_value(table4, p)$pass[1])))
+    strip <- function(x) str_trim(str_remove(x, "\\s*\\(.*$"))
     cov_rows <- c("activation 90% coverage", "level 90% coverage", "response 90% coverage")
     sbc_rows <- c("activation SBC, 300", "level SBC, 300", "response SBC, 300")
-    agree <- table4[grepl("^Rust vs R", table4$test), ]
+    agree <- table4[str_detect(table4$test, "^Rust vs R"), ]
+    sbc_verdict <- if (passed(sbc_rows)) "no clear departure" else "departure"
+    sbc_ks <- str_flatten(strip(vals(sbc_rows)), " / ")
+    agree_verdict <- if (all(agree$pass)) "agree" else "disagree"
+    # score recovery, coverage and SBC results
     list(
         activation_cor = val("activation score correlation"),
         response_cor = val("response score correlation"),
-        d_coverage = paste(vals(cov_rows), collapse = " / "),
-        sbc = sprintf(
-            "%s (parameters with KS p < 0.01, activation / level / response: %s)",
-            if (passed(sbc_rows)) "no clear departure" else "departure",
-            paste(strip(vals(sbc_rows)), collapse = " / ")
-        ),
-        sbc_fixed_s = paste(strip(vals(c(
+        d_coverage = str_flatten(vals(cov_rows), " / "),
+        sbc = as.character(glue(
+            "{sbc_verdict} (parameters with KS p < 0.01, activation / level / response: {sbc_ks})"
+        )),
+        sbc_fixed_s = str_flatten(strip(vals(c(
             "activation SBC with s fixed", "level SBC with s fixed", "response SBC with s fixed"
-        ))), collapse = " / "),
+        ))), " / "),
+        # independence and pure-noise checks
         indep_cor = val("independence, mean Spearman"),
         indep_abs_cor = val("independence, median"),
         noise_share = val("pure noise max share, median"),
         noise_share_p95 = val("pure noise max share, p95"),
         min_ess_sim = min(as.numeric(vals(c("activation min ESS", "level min ESS", "response min ESS")))),
-        rust_r_agree = sprintf(
-            "%s (largest |z| %s)", if (all(agree$pass)) "agree" else "disagree",
-            format(max(as.numeric(agree$value)))
-        ),
+        rust_r_agree = as.character(glue(
+            "{agree_verdict} (largest |z| {format(max(as.numeric(agree$value)))})"
+        )),
         rust_r_real_z = val("Rust vs R, real_activation")
     )
 }
 
-# (character) -> list; held-out scores from the evidence table of the plan (section 3)
+#' Held-out scores from the evidence table of the plan (section 3).
+#'
+#' (character) -> list
 compare_keys <- function(plan_lines) {
-    start <- grep("^\\| Step \\| Chosen model", plan_lines)[1]
+    # the three table rows follow the header and its separator line
+    start <- str_which(plan_lines, "^\\| Step \\| Chosen model")[1]
     rows <- plan_lines[(start + 2):(start + 4)]
-    cells <- lapply(strsplit(rows, "|", fixed = TRUE), function(r) trimws(r[-1]))
-    chosen <- vapply(cells, function(r) as.numeric(gsub("\\*", "", r[2])), 0)
-    alts <- lapply(cells, function(r) {
-        parts <- trimws(strsplit(r[3], ";", fixed = TRUE)[[1]])
-        as.numeric(sub("^.* (-?[0-9.]+)$", "\\1", parts))
+    cells <- map(str_split(rows, fixed("|")), \(r) str_trim(r[-1]))
+    chosen <- map_dbl(cells, \(r) as.numeric(str_remove_all(r[2], "\\*")))
+    # alternatives are "name score; name score"; keep the trailing number of each
+    alts <- map(cells, \(r) {
+        parts <- str_trim(str_split_1(r[3], fixed(";")))
+        as.numeric(str_replace(parts, "^.* (-?[0-9.]+)$", "\\1"))
     })
     list(
         activation = list(
@@ -168,52 +205,65 @@ compare_keys <- function(plan_lines) {
     )
 }
 
-# (matrix) -> number; largest R-hat over the columns of a draws-by-parameter matrix
+#' Largest R-hat over the columns of a draws-by-parameter matrix.
+#'
+#' (matrix) -> number
 max_rhat_matrix <- function(m) {
-    max(apply(m, 2, function(v) suppressWarnings(posterior::rhat(v))))
+    max(apply(m, 2, function(v) suppressWarnings(rhat(v))))
 }
 
-# (list of draws) -> number; largest R-hat over all rotation-free parameters and loadings
+#' Largest R-hat over all rotation-free parameters and loadings.
+#'
+#' (list of draws) -> number
 max_rhat_fits <- function(fits) {
-    max(vapply(fits, function(d) {
+    max(map_dbl(fits, \(d) {
         lam <- t(matrix(d@lambda, prod(dim(d@lambda)[1:2]), dim(d@lambda)[3]))
-        max(max_rhat_matrix(lam), vapply(param_matrices(d), max_rhat_matrix, 0))
-    }, 0))
+        max(max_rhat_matrix(lam), map_dbl(param_matrices(d), max_rhat_matrix))
+    }))
 }
 
-# (list, list) -> number; smallest correlation between matched scores of two fits
+#' Smallest correlation between matched scores of two fits.
+#'
+#' (list, list) -> number
 min_score_cor <- function(ref, alt) {
     mt <- match_factors(ref, alt)
-    min(vapply(seq_len(ncol(ref)), function(j) abs(stats::cor(ref[, j], alt[, mt$index[j]])), 0))
+    min(map_dbl(seq_len(ncol(ref)), \(j) abs(cor(ref[, j], alt[, mt$index[j]]))))
 }
 
-# (list, list) -> list; ESS and R-hat
+#' ESS and R-hat.
+#'
+#' (list, number) -> list
 diagnostics_keys <- function(summary_fit, max_rhat) {
     list(
-        min_ess = min(vapply(summary_fit$ess$per_step, function(s) s$min_all, 0)),
+        min_ess = min(map_dbl(summary_fit$ess$per_step, \(s) s$min_all)),
         max_rhat = max_rhat
     )
 }
 
-# (character) -> list; wrapper over the saved files under `root`; reads fits and the master sheet
+#' Wrapper over the saved files under `root`; reads fits and the master sheet.
+#'
+#' (character) -> list
 build_summary <- function(root = ".") {
-    res <- file.path(root, "data", "results")
-    csv <- function(name) utils::read.csv(file.path(res, paste0(name, ".csv")), stringsAsFactors = FALSE)
-    json <- function(name) jsonlite::read_json(file.path(res, paste0(name, ".json")), simplifyVector = TRUE)
+    res <- path(root, "data", "results")
+    csv <- function(name) read.csv(path(res, glue("{name}.csv")), stringsAsFactors = FALSE)
+    json <- function(name) read_json(path(res, glue("{name}.json")), simplifyVector = TRUE)
     fit <- json("summary_fit")
     check <- json("summary_check")
     top10 <- csv("top10_activation")
     pk <- patient_keys(top10, csv("standout_activation"), check$averages$matched_factor)
-    fits <- lapply(c("activation", "level", "response"), function(s) {
-        readRDS(file.path(res, "fits", paste0(s, ".rds")))
-    })
-    names(fits) <- c("activation", "level", "response")
-    comm <- vapply(fit$communality, max, 0)
+    # one saved fit per step, named by step
+    fits <- c("activation", "level", "response") |>
+        set_names() |>
+        map(\(s) readRDS(path(res, "fits", glue("{s}.rds"))))
+    comm <- map_dbl(fit$communality, max)
+    unclipped <- readRDS(path(res, "fits", "activation_unclipped.rds"))
+    table4 <- read.csv(path(root, "notes", "table4.csv"), stringsAsFactors = FALSE)
+    # one block of keys per report section
     out <- list(
         diagnostics = diagnostics_keys(fit, sprintf("%.4f", max_rhat_fits(fits))),
-        winsor = winsor_keys(root, fits$activation, readRDS(file.path(res, "fits", "activation_unclipped.rds"))),
-        validation = validation_keys(utils::read.csv(file.path(root, "notes", "table4.csv"), stringsAsFactors = FALSE)),
-        compare = compare_keys(readLines(file.path(root, "docs", "plan.md"))),
+        winsor = winsor_keys(root, fits$activation, unclipped),
+        validation = validation_keys(table4),
+        compare = compare_keys(readLines(path(root, "docs", "plan.md"))),
         loadings = loadings_keys(csv("loadings_activation"), csv("loadings_level"), csv("loadings_response")),
         noise = list(
             explained_share_real = comm[["activation"]], level_max_share = comm[["level"]],
@@ -227,10 +277,15 @@ build_summary <- function(root = ".") {
     out
 }
 
-# (string, draws, draws) -> list; clipped residual count and score agreement of clipped vs unclipped fits
+#' Clipped residual count and score agreement of clipped vs unclipped fits.
+#'
+#' (string, draws, draws) -> list
 winsor_keys <- function(root, clipped_fit, unclipped_fit) {
-    steps <- readRDS(file.path(root, "data", "processed", "activation.rds"))
-    df <- read_master(list.files(file.path(root, "data"), pattern = "^[^~].*xlsx", full.names = TRUE)[1])
+    steps <- readRDS(path(root, "data", "processed", "activation.rds"))
+    # first spreadsheet in data/, ignoring "~" lock files
+    files <- dir_ls(path(root, "data"))
+    xlsx <- files[str_detect(path_file(files), "^[^~].*xlsx")][1]
+    df <- read_master(as.character(xlsx))
     prep <- prepare_steps(df)
     sc <- function(d) apply(d@f, c(1, 2), mean)
     list(
@@ -239,5 +294,7 @@ winsor_keys <- function(root, clipped_fit, unclipped_fit) {
     )
 }
 
-# (list, string) -> string; writes summary.json
+#' Writes summary.json.
+#'
+#' (list, string) -> string
 write_summary_json <- function(summary, path) write_summary(summary, path)
