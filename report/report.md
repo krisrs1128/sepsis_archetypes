@@ -1,6 +1,6 @@
 # Bayesian factor models for sepsis activation and drug response
 
-Numbers written as `{{result:key}}` are read from `data/results/summary.json` by `render_report()`. Numbers marked "from exploratory checks" come from `docs/checks/` and are recomputed by the tasks.
+Placeholder numbers are read from `data/results/summary.json` by `render_report()`. Numbers marked "from exploratory checks" come from `docs/checks/` and are recomputed by the tasks.
 
 ## 1. Experiment
 
