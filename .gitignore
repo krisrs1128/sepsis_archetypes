@@ -1,0 +1,12 @@
+# patient data and exploratory outputs contain IDs and values
+data/
+docs/checks/output/
+# rendered notebooks
+*.html
+*_files/
+.quarto/
+# R and Rust build state
+.Rproj.user
+.Rhistory
+.RData
+target/
