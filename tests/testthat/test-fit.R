@@ -95,6 +95,12 @@ test_that("alignment makes the posterior mean of loadings match the varimax targ
     expect_equal(prod_a, prod_u, tolerance = 1e-8)
 })
 
+test_that("fit_step uses a given noise scale instead of estimating it", {
+    sim <- small_sim("response", seed = 3L)
+    s <- rep(0.5, 12L)
+    expect_equal(fit_step(sim$step, iter = 40L, burn = 20L, fixed_s = s)@s, s)
+})
+
 test_that("score_patients returns scores for new patients close to fitted ones", {
     r <- fit_rust("level", iter = 1200L, burn = 600L)
     sc <- score_patients(r$sim$step, r$fit, seed = 2L)

@@ -112,7 +112,7 @@ test_that("unclipped_steps keeps raw log values that winsorizing would change", 
         df[[paste0(m, "_DT")]] <- exp(rnorm(n, 3.2, 0.4))
     }
     df$A_lumen[3] <- df$A_lumen[3] * 100
-    raw <- unclipped_steps(df, c(A = 0.5, B = 0.5))
+    raw <- unclipped_steps(df)
     expect_equal(raw$activation@y[3, "A"], log(df$A_lumen[3]))
     expect_equal(dim(raw$level@y), c(n, 2L))
     expect_equal(raw$response@y, log(as.matrix(df[, c("A_DT", "B_DT")])) -

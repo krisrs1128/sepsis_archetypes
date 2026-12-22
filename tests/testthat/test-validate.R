@@ -202,10 +202,22 @@ test_that("make_folds balances patients across folds", {
     expect_equal(as.vector(table(f)), rep(10L, 5))
 })
 
-test_that("with_known_scale replaces the fixed scale and restores it", {
+test_that("the reference sampler uses a given noise scale instead of estimating it", {
     st <- readRDS(test_path("..", "fixtures", "response_step.rds"))
     s <- rep(0.5, ncol(st@y))
-    ns <- environment(with_known_scale)
-    expect_equal(with_known_scale(s, ns$fixed_scale(st)), s)
-    expect_false(isTRUE(all.equal(ns$fixed_scale(st), s)))
+    expect_false(isTRUE(all.equal(fixed_scale(st), s)))
+    expect_equal(fit_reference(st, iter = 20L, burn = 10L, fixed_s = s)@s, s)
+})
+
+test_that("sbc_ranks gives a known-scale fitter the true scale and no s otherwise", {
+    seen <- list()
+    recording <- function(step, iter, burn, seed, ...) {
+        seen[[length(seen) + 1L]] <<- list(fixed_s = list(...)$fixed_s)
+        fit_reference(step, iter = iter, burn = burn, seed = seed, ...)
+    }
+    sbc_ranks("response", n_sims = 1L, n = 20L, p = 4L, fitter = recording, iter = 40L, burn = 20L, thin = 5L)
+    sbc_ranks("response", n_sims = 1L, n = 20L, p = 4L, fitter = recording, iter = 40L, burn = 20L,
+              thin = 5L, known_scale = FALSE)
+    expect_length(seen[[1]]$fixed_s, 4L)
+    expect_null(seen[[2]]$fixed_s)
 })
