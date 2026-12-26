@@ -66,7 +66,7 @@ The residual $r_{ia}$ finds patients who are unusual for a single marker. The fa
 
 ![A patient above the curve secretes more than plasma predicts](figures/activation.svg)
 
-**Figure 3.** At low plasma, lumen is mostly secretion $c_a$. At high plasma, it is mostly carryover $d_a P$. Patient 1 sits above the curve and is activated. Patient 2 has more in the lumen, but no more than plasma predicts.
+**Figure 3.** At low plasma, lumen is mostly secretion $c_a$. At high plasma, it is mostly carryover $d_a e^{p}$. Patient 1 sits above the curve and is activated. Patient 2 has more in the lumen, but no more than plasma predicts.
 
 ![A patient's residuals are projected onto the factor plane and shrunk](figures/factors.svg)
 
