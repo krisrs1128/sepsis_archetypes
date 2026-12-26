@@ -46,7 +46,7 @@ Each step has an outcome $y$ and, except for response, a predictor $x$ from the 
 $$
 \begin{aligned}
 y_{ia} &= g_a(x_{ia}) + \sigma_a r_{ia}, \\
-r_{ia} &= \lambda_a^\top f_i + \varepsilon_{ia}, \qquad f_i \sim N(0, I_2), \quad \varepsilon_{ia} \sim N(0, \psi_a).
+r_{ia} &= \lambda_a^\top f_i + \varepsilon_{ia}, \qquad f_i \sim N(0, I_K), \quad \varepsilon_{ia} \sim N(0, \psi_a).
 \end{aligned}
 $$
 
@@ -55,6 +55,8 @@ $$
 | Activation | $\ell$ | $p$ | $\log(d_a e^{x} + c_a)$ |
 | Level | $S$ | $\ell$ | $\alpha_a + \beta_a (x - \bar x_a)$ |
 | Response | $\Delta$ | none | $\mu_a$ |
+
+The number of factors $K \geq 1$ is a hyperparameter that the user sets separately for each step. The default is 2.
 
 ![Plasma predicts lumen, lumen predicts level, and response stands alone](figures/dag.svg)
 
@@ -68,21 +70,21 @@ The residual $r_{ia}$ finds patients who are unusual for a single marker. The fa
 
 ![A patient's residuals are projected onto the factor plane and shrunk](figures/factors.svg)
 
-**Figure 4.** The 12 residuals of a patient are a point in $\mathbb{R}^{12}$. The model projects this point onto the plane spanned by the loadings, weighting markers by their precision, and shrinks it toward zero. The ellipse is the remaining uncertainty, which we report for every patient.
+**Figure 4.** The 12 residuals of a patient are a point in $\mathbb{R}^{12}$. Here $K = 2$. The model projects this point onto the plane spanned by the $K$ loading vectors, weighting markers by their precision, and shrinks it toward zero. The ellipse is the remaining uncertainty, which we report for every patient.
 
 ### Priors
 
 $$
-\lambda_a \sim N(0, \tfrac14 I_2), \qquad \psi_a^{-1} \sim \mathrm{Gamma}(2, \tfrac12), \qquad
+\lambda_a \sim N\left(0, \tfrac{1}{2K} I_K\right), \qquad \psi_a^{-1} \sim \mathrm{Gamma}(2, \tfrac12), \qquad
 \log d_a \sim N(\log d^0_a,\ 0.2^2), \qquad \log c_a \sim N(\tilde\ell_a,\ 2^2).
 $$
 
-Here $d_a$ is the carryover (decay) factor, $c_a$ is secretion and $\tilde\ell_a$ is the median of $\ell_{ia}$ over patients. The coefficients $\alpha_a$, $\beta_a$ and $\mu_a$ get normal priors centred at zero with standard deviation 1, after $y$ and $x$ are standardized. The scale $\sigma_a$ is fixed at the residual standard deviation of a least squares fit. The priors on $\lambda$ and $\psi$ then give each standardized residual a typical standard deviation of 0.87, close to the value of 1 in the data.
+Here $d_a$ is the carryover (decay) factor, $c_a$ is secretion and $\tilde\ell_a$ is the median of $\ell_{ia}$ over patients. The coefficients $\alpha_a$, $\beta_a$ and $\mu_a$ get normal priors centred at zero with standard deviation 1, after $y$ and $x$ are standardized. The scale $\sigma_a$ is fixed at the residual standard deviation of a least squares fit. The prior variance of $\lambda_a^\top f_i$ is 0.5 for every $K$, so adding factors does not inflate the implied variance of a residual. The priors on $\lambda$ and $\psi$ give each standardized residual a typical standard deviation of about 0.9, close to the value of 1 in the data.
 
 ### Assumptions
 
 1. Patients are independent, and factors and noise are Gaussian on the log scale.
-2. Markers are independent given the two factors and the predictor.
+2. Markers are independent given the $K$ factors and the predictor.
 3. Carryover and secretion add on the original scale.
 4. The response does not depend on level or lumen. Section 3 gives the evidence.
 
@@ -100,12 +102,12 @@ Starting from a patient's plasma, we can therefore simulate $\ell$ and then $u$ 
 
 A Gibbs sampler draws from the full posterior. Let $R$ be the matrix of residuals $r_{ia}$ with columns $r_{\cdot a}$, and $\Psi = \mathrm{diag}(\psi)$. Repeat:
 
-1. **Scores.** $f_i \sim N(V \Lambda^\top \Psi^{-1} r_i,\ V)$ with $V = (I_2 + \Lambda^\top \Psi^{-1} \Lambda)^{-1}$.
-2. **Loadings.** $\lambda_a \sim N(A_a F^\top r_{\cdot a} / \psi_a,\ A_a)$ with $A_a = (F^\top F / \psi_a + 4 I_2)^{-1}$.
+1. **Scores.** $f_i \sim N(V \Lambda^\top \Psi^{-1} r_i,\ V)$ with $V = (I_K + \Lambda^\top \Psi^{-1} \Lambda)^{-1}$.
+2. **Loadings.** $\lambda_a \sim N(A_a F^\top r_{\cdot a} / \psi_a,\ A_a)$ with $A_a = (F^\top F / \psi_a + 2K I_K)^{-1}$.
 3. **Noise.** $\psi_a^{-1} \sim \mathrm{Gamma}\left(2 + \tfrac n2,\ \tfrac12 + \tfrac12 \lVert r_{\cdot a} - F \lambda_a \rVert^2\right)$.
 4. **Means.** Draw $(\alpha_a, \beta_a)$ or $\mu_a$ from its normal conditional. For activation, update $(\log d_a, \log c_a)$ together by random-walk Metropolis, because the two are strongly correlated.
 
-Rotating the factors does not change the likelihood. We take the varimax rotation of the posterior mean of $\Lambda \Lambda^\top$ and align every draw to it.
+Rotating the factors does not change the likelihood. We take the varimax rotation of the rank-$K$ square root of the posterior mean of $\Lambda \Lambda^\top$ and align every draw to it. With $K = 1$, only the sign is aligned.
 
 ### Relation to SPEAR
 
@@ -129,9 +131,9 @@ Scores are mean log densities per held-out patient, and higher is better. Compar
 | Response | **10.3** | given level 10.0; given lumen 10.1 |
 
 - **Separate arms fit worse.** In an earlier comparison, joint factors on $(S, \Delta)$ scored 3.3 and joint factors on $(u, v)$ scored -6.3.
-- **Two factors in every step, for simplicity.** This is a choice, not a clear winner. Four activation factors gain 0.35 (standard error 0.22), and three level factors gain about 0.4. Three response factors gain nothing.
+- **The scores above use $K = 2$.** This is a default, not a clear winner. Four activation factors gain 0.35 (standard error 0.22), and three level factors gain about 0.4. Three response factors gain nothing.
 - **Baseline does not predict response.** SPEAR's own code gave negative cross-validated $R^2$ at every weight. Activation and response scores have rank correlations below 0.1.
-- **Activation has two readable factors.** One is mainly IL1b, TNFa, IL8, Ang2 and IL18. The other is mainly sTNFR1, thrombomodulin, vWFA2 and sVCAM1.
+- **With $K = 2$, both activation factors are readable.** One is mainly IL1b, TNFa, IL8, Ang2 and IL18. The other is mainly sTNFR1, thrombomodulin, vWFA2 and sVCAM1.
 - **Some patients stand out.** Five have more than 80% probability of being in the top 10 on the cytokine factor, and eight on the endothelial factor. Another 12 and 4 are uncertain.
 
 ### Limits
@@ -144,6 +146,8 @@ Scores are mean log densities per held-out patient, and higher is better. Compar
 ## 4. Tests
 
 Write these before the estimator. Simulated data use the real plasma values, 50 patients and known parameters.
+
+Recovery and calibration run at $K = 2$ and $K = 4$, with data simulated at the same $K$ that is fitted. The checks used $K = 2$.
 
 | Test | Seen in checks | Pass when |
 |---|---|---|
@@ -187,8 +191,8 @@ data/processed/      the only link from preparation to modelling
 ### 0. Contracts (one agent, first)
 
 - **Add a `.gitignore`** covering `data/`, `docs/checks/output/` and rendered notebooks. The checks contain patient IDs and values.
-- **Define two classes.** `step` holds `y`, `x`, the form of $g$ and its prior. `draws` holds samples of `lambda`, `psi`, `theta` and `f`, plus the scale `s` ($\sigma$).
-- **Write** `R/simulate.R` and `R/reference.R`, then save one simulated `step` and its `draws` for each of the three steps.
+- **Define two classes.** `step` holds `y`, `x`, the form of $g$, its prior and the number of factors `k` (default 2). `draws` holds samples of `lambda`, `psi`, `theta` and `f`, plus the scale `s` ($\sigma$).
+- **Write** `R/simulate.R` and `R/reference.R`, then save one simulated `step` and its `draws` for each of the three steps. Use a different `k` in at least one, so that nothing downstream assumes 2.
 - **Done when** the fixtures load and are committed, so agents in separate worktrees can see them.
 
 ### A. Data preparation
@@ -203,13 +207,13 @@ data/processed/      the only link from preparation to modelling
 
 - **Owns:** `stepfactor/`, `R/fit.R`.
 - **Builds:** one Rust function that runs the section 2 updates for all three forms of $g$, and R functions for alignment and for scoring new patients.
-- **Tests:** agreement with `R/reference.R`; the same seed gives the same draws; reordering patients reorders their data and changes no estimate beyond Monte Carlo error.
+- **Tests:** agreement with `R/reference.R` for `k` of 1, 2 and 4; the same seed gives the same draws; reordering patients reorders their data and changes no estimate beyond Monte Carlo error.
 - **Done when** the effective sample size target is met.
 
 ### C. Validation
 
 - **Owns:** `R/validate.R`, `notebooks/02-validate.qmd`.
-- **Builds:** every simulation in section 4, and approximate leave-one-out scores from a single fit (Pareto-smoothed importance sampling) using patient densities with the scores $f_i$ integrated out.
+- **Builds:** every simulation in section 4, and approximate leave-one-out scores from a single fit (Pareto-smoothed importance sampling) using patient densities with the scores $f_i$ integrated out. Reports these scores for each step over `k` from 1 to 5, to inform the user's choice.
 - **Starts with** the R reference sampler and switches to Rust when B finishes.
 - **Tests:** approximate scores agree with exact refits for a few patients. Refit any patient the diagnostic flags.
 
@@ -221,17 +225,18 @@ data/processed/      the only link from preparation to modelling
   - NO against DT for each marker, with predictive contours;
   - prior and posterior predictive histograms beside the data;
   - a lineup that hides the real data among simulated datasets;
-  - a sweep of each factor from -2 to 2, drawn as changes in concentrations;
-  - patients on the two activation factors, with uncertainty.
+  - a sweep of each of the $K$ factors from -2 to 2, drawn as changes in concentrations;
+  - patients on each pair of activation factors, with uncertainty.
 - **Style**, from `readings/japan_poster.md`: white ground, black and grey marks, one vermillion accent (`#C8442B`), no gridlines, direct labels, small text, one message per figure.
 - **Tests:** every figure renders from the fixtures.
 
 ### E. Real-data fit (after A to D)
 
 - **Owns:** `notebooks/03-fit.qmd`, `notebooks/04-check.qmd`.
+- **Sets** `k` for each step at the top of `03-fit.qmd`.
 - **Fits** the three steps and saves loadings, scores, residuals and top-10 probabilities as CSV.
 - **Checks predictions** for the correlation between arms, share of markers that rise with drug, skewness, correlations between markers, and the influence of the most extreme patient. An earlier version matched the first two but gave too little skewness and too little influence.
-- **Refits** with three factors, without #0002 and #0095, without Winsorizing, and with $d_a$ fixed at the lab's values. Marks each finding stable or unstable.
+- **Refits** with one factor more and one fewer in each step, without #0002 and #0095, without Winsorizing, and with $d_a$ fixed at the lab's values. Marks each finding stable or unstable.
 - **Compares** activation with the collaborators' cytokine and endothelial averages, and lists patients whose ranking changes.
 - **Relates scores to clinical variables** after fitting, reporting all of them with adjusted p-values.
 
