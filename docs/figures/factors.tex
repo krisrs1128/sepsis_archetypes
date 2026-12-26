@@ -1,0 +1,19 @@
+\documentclass[tikz,border=6pt]{standalone}
+\usepackage{helvet}\renewcommand{\familydefault}{\sfdefault}
+\definecolor{accent}{HTML}{C8442B}
+\begin{document}
+\begin{tikzpicture}[>=stealth,font=\footnotesize]
+  \fill[gray!12] (-2.6,-1.1) -- (2.6,-1.1) -- (4.2,1.1) -- (-1.0,1.1) -- cycle;
+  \node[gray,below right] at (-2.6,-1.1) {span of $\Lambda$};
+  \draw[->] (0,0) -- (2.7,0) node[right] {$\lambda_1$};
+  \draw[->] (0,0) -- (-1.05,-0.9) node[left] {$\lambda_2$};
+  \draw[densely dotted] (1.5,0.6) -- (1.5,2.5);
+  \draw[fill=white] (1.5,2.5) circle (2pt) node[right,xshift=2pt] {residual $r_i$};
+  \node[right] at (1.5,1.6) {noise $\varepsilon_i$};
+  \fill (1.5,0.6) circle (1.4pt);
+  \draw[accent,->] (1.5,0.6) -- (1.2,0.48);
+  \draw[accent] (1.12,0.45) ellipse (0.42 and 0.2);
+  \fill[accent] (1.12,0.45) circle (1.8pt);
+  \node[accent,left] at (0.75,0.62) {posterior of $\Lambda f_i$};
+\end{tikzpicture}
+\end{document}

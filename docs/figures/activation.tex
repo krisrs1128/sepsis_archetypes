@@ -1,0 +1,16 @@
+\documentclass[tikz,border=6pt]{standalone}
+\usepackage{helvet}\renewcommand{\familydefault}{\sfdefault}
+\definecolor{accent}{HTML}{C8442B}
+\begin{document}
+\begin{tikzpicture}[>=stealth,font=\footnotesize,x=1.05cm,y=1.05cm]
+  \draw[->] (0,0) -- (6.4,0) node[below left] {$p$};
+  \draw[->] (0,0) -- (0,5.4) node[left] {$\ell$};
+  % log(c)=1.6, log(d)=-0.8
+  \draw[gray,dashed] (0,1.6) -- (6,1.6) node[right] {$\log c_a$: secretion only};
+  \draw[gray,dashed] (0.8,0) -- (6,5.2) node[right] {$p+\log d_a$: carryover only};
+  \draw[thick] plot[domain=0:6,samples=80] (\x,{ln(exp(\x-0.8)+exp(1.6))});
+  \draw[accent,thick,->] (1.2,1.729) -- (1.2,3.62);
+  \fill[accent] (1.2,3.7) circle (2pt) node[above right,xshift=-14pt,yshift=2pt] {patient 1: high secretion, $r>0$};
+  \fill (5,4.27) circle (2pt) node[below right,xshift=2pt] {patient 2: high plasma, $r\approx0$};
+\end{tikzpicture}
+\end{document}

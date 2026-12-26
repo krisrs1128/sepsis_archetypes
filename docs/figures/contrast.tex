@@ -1,0 +1,22 @@
+\documentclass[tikz,border=6pt]{standalone}
+\usepackage{helvet}\renewcommand{\familydefault}{\sfdefault}
+\definecolor{accent}{HTML}{C8442B}
+\begin{document}
+\begin{tikzpicture}[>=stealth,font=\footnotesize,x=1.1cm,y=1.1cm]
+  \draw[->] (0,0) -- (5.4,0) node[below left] {$u$};
+  \draw[->] (0,0) -- (0,5.4) node[left] {$v$};
+  \draw[gray] (0,0) -- (5.2,5.2) node[above,black] {$\Delta=0$};
+  \draw[gray,dashed] (0.5,0) -- (5.4,4.9);
+  % separate limits on each arm
+  \draw[gray!70] (3,0) -- (3,3.2) -- (0,3.2);
+  \fill (3,3.2) circle (1.6pt) node[above left] {clip each arm};
+  % rotated clipping keeps delta
+  \draw[accent,->,thick] (4.4,3.9) -- (3.41,2.91);
+  \fill[accent] (3.35,2.85) circle (1.8pt) node[below right,xshift=2pt] {clip $S$, keep $\Delta$};
+  \draw[->,densely dotted] (4.4,3.9) -- (3.06,3.22);
+  \draw[fill=white] (4.4,3.9) circle (2pt) node[below right] {patient $i$};
+  % rotated axes
+  \draw[->] (1.2,1.2) -- (1.9,1.9) node[above left,xshift=2pt] {$S$};
+  \draw[->] (1.2,1.2) -- (0.7,1.7) node[above] {$\Delta$};
+\end{tikzpicture}
+\end{document}

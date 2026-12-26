@@ -56,15 +56,19 @@ $$
 | Level | $S$ | $\ell$ | $\alpha_a + \beta_a (x - \bar x_a)$ |
 | Response | $\Delta$ | none | $\mu_a$ |
 
+![Plasma predicts lumen, lumen predicts level, and response stands alone](figures/dag.svg)
+
+**Figure 2.** The three steps as one graph. Each outcome depends on its own factor scores $f_i$ (red) and its own marker parameters; superscripts, omitted in the text, name the outcome. Plasma predicts lumen and lumen predicts level, but no arrow enters $\Delta$ from an earlier step. The arms $u$ and $v$ follow exactly from $S$ and $\Delta$. Priors with fixed constants are not drawn, except the lab's decay factor $d^0_a$.
+
 The residual $r_{ia}$ finds patients who are unusual for a single marker. The factor scores $f_i$ find patients who are unusual across related markers.
 
 ![A patient above the curve secretes more than plasma predicts](figures/activation.svg)
 
-**Figure 2.** At low plasma, lumen is mostly secretion $c_a$. At high plasma, it is mostly carryover $d_a P$. Patient 1 sits above the curve and is activated. Patient 2 has more in the lumen, but no more than plasma predicts.
+**Figure 3.** At low plasma, lumen is mostly secretion $c_a$. At high plasma, it is mostly carryover $d_a P$. Patient 1 sits above the curve and is activated. Patient 2 has more in the lumen, but no more than plasma predicts.
 
 ![A patient's residuals are projected onto the factor plane and shrunk](figures/factors.svg)
 
-**Figure 3.** The 12 residuals of a patient are a point in $\mathbb{R}^{12}$. The model projects this point onto the plane spanned by the loadings, weighting markers by their precision, and shrinks it toward zero. The ellipse is the remaining uncertainty, which we report for every patient.
+**Figure 4.** The 12 residuals of a patient are a point in $\mathbb{R}^{12}$. The model projects this point onto the plane spanned by the loadings, weighting markers by their precision, and shrinks it toward zero. The ellipse is the remaining uncertainty, which we report for every patient.
 
 ### Priors
 
