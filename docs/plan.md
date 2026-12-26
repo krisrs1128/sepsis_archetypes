@@ -12,17 +12,19 @@ The numbers below come from exploratory scripts in `docs/checks/`. The tasks rec
 
 ## 1. Data
 
-We use the 50 sepsis patients and 12 markers. For patient $i$ and marker $a$, let $P_{ia}$ and $L_{ia}$ be the plasma and lumen concentrations. For the 48 patients in the drug experiment, define
+We use the 50 sepsis patients and 12 markers, indexed by patient $i$ and marker $a$. Lowercase letters are **log** concentrations:
 
-$$
-S_{ia} = \tfrac12\left(\log \mathrm{NO}_{ia} + \log \mathrm{DT}_{ia}\right), \qquad
-\Delta_{ia} = \log \mathrm{DT}_{ia} - \log \mathrm{NO}_{ia}.
-$$
+| Symbol | Meaning |
+|---|---|
+| $p, \ell$ | plasma, lumen |
+| $u, v$ | without drug (NO), with drug (DT) |
+| $S = \tfrac12(u + v)$ | level |
+| $\Delta = v - u$ | response |
 
-Nothing is lost, because $\log \mathrm{NO} = S - \tfrac12\Delta$ and $\log \mathrm{DT} = S + \tfrac12\Delta$.
+The drug experiment has 48 patients. Nothing is lost by using $S$ and $\Delta$, because $u = S - \tfrac12\Delta$ and $v = S + \tfrac12\Delta$.
 
 - **Logs, without a shift.** All modelled concentrations are positive. The logs cut median plasma skewness from 1.83 to 0.40. The shifted log used earlier turns each marker's minimum into an outlier.
-- **`_secreted` is not modelled.** It equals $L - d^{\mathrm{lab}}_a P$, so we use it only to recover the lab's decay factors $d^{\mathrm{lab}}_a$.
+- **`_secreted` is not modelled.** It equals $e^{\ell} - d^0_a e^{p}$, so we use it only to recover the lab's decay factors $d^0_a$.
 - **Detection limits are ignored.** Values at a limit are treated as measured.
 - **Used only after fitting:** ARDS, survival, AKI, RRT, subphenotype, Coverage and the direct plasma assays (such as DNase and mtDNA). Healthy controls are scored for reference but not fitted.
 
@@ -30,12 +32,12 @@ Nothing is lost, because $\log \mathrm{NO} = S - \tfrac12\Delta$ and $\log \math
 
 One rule applies to every patient: limit values to $\mathrm{median} \pm 3\,\mathrm{MAD}$, marker by marker.
 
-- **Drug experiment:** compute $S$ and $\Delta$ first, then clip each. Also clip $\log L$ where it predicts $S$.
+- **Drug experiment:** compute $S$ and $\Delta$ first, then clip each. Also clip $\ell$ where it predicts $S$.
 - **Activation:** clip each residual from the fitted plasma-lumen curve. This affects 12 of 600 values and leaves the scores almost unchanged (correlation above 0.99).
 
 ![Clipping each arm changes the contrast; clipping the level preserves it](figures/contrast.svg)
 
-**Figure 1.** Clipping NO and DT separately moves a patient off its line of constant $\Delta$. For IL6 in #0002, that turns a change of -0.08 into +0.35. Clipping the level leaves the change intact.
+**Figure 1.** Why we clip $S$ and $\Delta$ rather than $u$ and $v$. Clipping each arm separately (grey) moves a patient off its line of constant $\Delta$; for IL6 in #0002, that turns a change of -0.08 into +0.35. We instead clip the level (red), which leaves $\Delta$ unchanged. $\Delta$ is then limited separately, only if it is itself extreme.
 
 ## 2. Model
 
@@ -43,15 +45,15 @@ Each step has an outcome $y$ and, except for response, a predictor $x$ from the 
 
 $$
 \begin{aligned}
-y_{ia} &= m_a(x_{ia}; \theta_a) + s_a r_{ia}, \\
+y_{ia} &= g_a(x_{ia}) + \sigma_a r_{ia}, \\
 r_{ia} &= \lambda_a^\top f_i + \varepsilon_{ia}, \qquad f_i \sim N(0, I_2), \quad \varepsilon_{ia} \sim N(0, \psi_a).
 \end{aligned}
 $$
 
-| Step | Outcome $y$ | Predictor $x$ | Expected value $m_a$ |
+| Step | Outcome $y$ | Predictor $x$ | Mean $g_a(x)$ |
 |---|---|---|---|
-| Activation | $\log L$ | $\log P$ | $\log(d_a e^{x} + c_a)$ |
-| Level | $S$ | $\log L$ | $\alpha_a + \beta_a (x - \bar x_a)$ |
+| Activation | $\ell$ | $p$ | $\log(d_a e^{x} + c_a)$ |
+| Level | $S$ | $\ell$ | $\alpha_a + \beta_a (x - \bar x_a)$ |
 | Response | $\Delta$ | none | $\mu_a$ |
 
 The residual $r_{ia}$ finds patients who are unusual for a single marker. The factor scores $f_i$ find patients who are unusual across related markers.
@@ -68,10 +70,10 @@ The residual $r_{ia}$ finds patients who are unusual for a single marker. The fa
 
 $$
 \lambda_a \sim N(0, \tfrac14 I_2), \qquad \psi_a^{-1} \sim \mathrm{Gamma}(2, \tfrac12), \qquad
-\log d_a \sim N(\log d^{\mathrm{lab}}_a,\ 0.2^2), \qquad \log c_a \sim N(\mathrm{med}_i \log L_{ia},\ 2^2).
+\log d_a \sim N(\log d^0_a,\ 0.2^2), \qquad \log c_a \sim N(\tilde\ell_a,\ 2^2).
 $$
 
-The coefficients $\alpha_a$, $\beta_a$ and $\mu_a$ get normal priors centred at zero with standard deviation 1, after $y$ and $x$ are standardized. The scale $s_a$ is fixed at the residual standard deviation of a least squares fit. The priors on $\lambda$ and $\psi$ then give each standardized residual a typical standard deviation of 0.87, close to the value of 1 in the data.
+Here $d_a$ is the carryover (decay) factor, $c_a$ is secretion and $\tilde\ell_a$ is the median of $\ell_{ia}$ over patients. The coefficients $\alpha_a$, $\beta_a$ and $\mu_a$ get normal priors centred at zero with standard deviation 1, after $y$ and $x$ are standardized. The scale $\sigma_a$ is fixed at the residual standard deviation of a least squares fit. The priors on $\lambda$ and $\psi$ then give each standardized residual a typical standard deviation of 0.87, close to the value of 1 in the data.
 
 ### Assumptions
 
@@ -85,10 +87,10 @@ The coefficients $\alpha_a$, $\beta_a$ and $\mu_a$ get normal priors centred at 
 The three steps combine into one model of the experiment given plasma:
 
 $$
-p(L, S, \Delta \mid P) = p(L \mid P)\, p(S \mid L)\, p(\Delta).
+\pi(\ell, S, \Delta \mid p) = \pi(\ell \mid p)\, \pi(S \mid \ell)\, \pi(\Delta).
 $$
 
-Starting from a patient's plasma, we can therefore simulate lumen values and then NO and DT, from either the prior or the posterior. Plasma is an input and is not simulated.
+Starting from a patient's plasma, we can therefore simulate $\ell$ and then $u$ and $v$, from either the prior or the posterior. Plasma is an input and is not simulated.
 
 ### Estimation
 
@@ -97,7 +99,7 @@ A Gibbs sampler draws from the full posterior. Let $R$ be the matrix of residual
 1. **Scores.** $f_i \sim N(V \Lambda^\top \Psi^{-1} r_i,\ V)$ with $V = (I_2 + \Lambda^\top \Psi^{-1} \Lambda)^{-1}$.
 2. **Loadings.** $\lambda_a \sim N(A_a F^\top r_{\cdot a} / \psi_a,\ A_a)$ with $A_a = (F^\top F / \psi_a + 4 I_2)^{-1}$.
 3. **Noise.** $\psi_a^{-1} \sim \mathrm{Gamma}\left(2 + \tfrac n2,\ \tfrac12 + \tfrac12 \lVert r_{\cdot a} - F \lambda_a \rVert^2\right)$.
-4. **Expected values.** Draw $(\alpha_a, \beta_a)$ or $\mu_a$ from its normal conditional. For activation, update $(\log d_a, \log c_a)$ together by random-walk Metropolis, because the two are strongly correlated.
+4. **Means.** Draw $(\alpha_a, \beta_a)$ or $\mu_a$ from its normal conditional. For activation, update $(\log d_a, \log c_a)$ together by random-walk Metropolis, because the two are strongly correlated.
 
 Rotating the factors does not change the likelihood. We take the varimax rotation of the posterior mean of $\Lambda \Lambda^\top$ and align every draw to it.
 
@@ -122,7 +124,7 @@ Scores are mean log densities per held-out patient, and higher is better. Compar
 | Level | **-0.4** | similarity to all baseline markers, 5 factors -2.5; no baseline, 3 factors -5.0 |
 | Response | **10.3** | given level 10.0; given lumen 10.1 |
 
-- **Separate arms fit worse.** In an earlier comparison, joint factors on $(S, \Delta)$ scored 3.3 and joint factors on NO and DT scored -6.3.
+- **Separate arms fit worse.** In an earlier comparison, joint factors on $(S, \Delta)$ scored 3.3 and joint factors on $(u, v)$ scored -6.3.
 - **Two factors in every step, for simplicity.** This is a choice, not a clear winner. Four activation factors gain 0.35 (standard error 0.22), and three level factors gain about 0.4. Three response factors gain nothing.
 - **Baseline does not predict response.** SPEAR's own code gave negative cross-validated $R^2$ at every weight. Activation and response scores have rank correlations below 0.1.
 - **Activation has two readable factors.** One is mainly IL1b, TNFa, IL8, Ang2 and IL18. The other is mainly sTNFR1, thrombomodulin, vWFA2 and sVCAM1.
@@ -181,7 +183,7 @@ data/processed/      the only link from preparation to modelling
 ### 0. Contracts (one agent, first)
 
 - **Add a `.gitignore`** covering `data/`, `docs/checks/output/` and rendered notebooks. The checks contain patient IDs and values.
-- **Define two classes.** `step` holds `y`, `x`, the form of $m$ and its prior. `draws` holds samples of `lambda`, `psi`, `theta` and `f`, plus the scale `s`.
+- **Define two classes.** `step` holds `y`, `x`, the form of $g$ and its prior. `draws` holds samples of `lambda`, `psi`, `theta` and `f`, plus the scale `s` ($\sigma$).
 - **Write** `R/simulate.R` and `R/reference.R`, then save one simulated `step` and its `draws` for each of the three steps.
 - **Done when** the fixtures load and are committed, so agents in separate worktrees can see them.
 
@@ -190,13 +192,13 @@ data/processed/      the only link from preparation to modelling
 - **Owns:** `R/prepare.R`, `notebooks/01-prepare.qmd`.
 - **Builds:** the section 1 pipeline, one small function per operation, and writes the three real `step` objects.
 - **Shows:** histograms by marker for raw, shifted log, log and Winsorized log, in the layout of `distributions_plasma.png`.
-- **Tests:** NO and DT are recovered from $S$ and $\Delta$ before clipping; clipping $S$ leaves $\Delta$ unchanged; the recovered $d^{\mathrm{lab}}_a$ is the same for every patient.
+- **Tests:** $u$ and $v$ are recovered from $S$ and $\Delta$ before clipping; clipping $S$ leaves $\Delta$ unchanged; the recovered $d^0_a$ is the same for every patient.
 - **Runs in the main checkout,** because `data/` is not committed.
 
 ### B. Sampler
 
 - **Owns:** `stepfactor/`, `R/fit.R`.
-- **Builds:** one Rust function that runs the section 2 updates for all three forms of $m$, and R functions for alignment and for scoring new patients.
+- **Builds:** one Rust function that runs the section 2 updates for all three forms of $g$, and R functions for alignment and for scoring new patients.
 - **Tests:** agreement with `R/reference.R`; the same seed gives the same draws; reordering patients reorders their data and changes no estimate beyond Monte Carlo error.
 - **Done when** the effective sample size target is met.
 
