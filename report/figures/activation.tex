@@ -5,15 +5,15 @@
 \begin{document}
 \begin{tikzpicture}
 \begin{axis}[width=7cm,height=5cm,axis lines=left,ticks=none,
-    xlabel={plasma $P$},ylabel={lumen $L$},
+    xlabel={plasma $e^{p}$},ylabel={lumen $e^{\ell}$},
     every axis label/.append style={font=\sffamily\scriptsize},
     xmin=0,xmax=10,ymin=0,ymax=10,clip=false]
 \addplot[domain=0:10,black,thick]{0.7*x+1.5};
 \addplot[domain=0:10,black!50,dashed]{0.7*x};
 \draw[black!50] (axis cs:0,1.5) -- (axis cs:0,0);
 \node[font=\sffamily\tiny,anchor=west,black!60] at (axis cs:0.2,0.6) {secretion $c$};
-\node[font=\sffamily\tiny,anchor=north west,black!60] at (axis cs:6.5,4.2) {carryover $dP$};
-\node[font=\sffamily\tiny,anchor=south east] at (axis cs:10,8.6) {$m(P)=dP+c$};
+\node[font=\sffamily\tiny,anchor=north west,black!60] at (axis cs:6.5,4.2) {carryover $d\,e^{p}$};
+\node[font=\sffamily\tiny,anchor=south east] at (axis cs:10,8.6) {$e^{g(p)}=d\,e^{p}+c$};
 \addplot[only marks,mark=*,mark size=1.5pt,black!70] coordinates {(3,3.5)(7,6.4)(5,4.7)};
 \addplot[only marks,mark=*,mark size=2pt,accent] coordinates {(4,6.1)};
 \node[font=\sffamily\tiny,accent,anchor=east] at (axis cs:3.8,6.1) {activated};

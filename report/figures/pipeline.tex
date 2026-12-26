@@ -6,8 +6,8 @@
     box/.style={draw=black,thin,minimum width=2.4cm,minimum height=0.9cm,align=center},
     arr/.style={-{Stealth[length=4pt]},thin,black!70},
     lab/.style={font=\sffamily\tiny,black!60,align=center}]
-\node[box] (p) {plasma\\$\log P$};
-\node[box,right=1.6cm of p] (l) {lumen\\$\log L$};
+\node[box] (p) {plasma\\$p$};
+\node[box,right=1.6cm of p] (l) {lumen\\$\ell$};
 \node[box,right=1.6cm of l] (d) {lumen $\pm$ drug\\$S,\ \Delta$};
 \draw[arr] (p) -- node[above,lab]{activation} (l);
 \draw[arr] (l) -- node[above,lab]{level} (d);

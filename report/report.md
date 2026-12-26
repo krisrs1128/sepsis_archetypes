@@ -20,73 +20,77 @@ Three results are reported per patient, each with uncertainty:
 
 ### 2.1 Data
 
-For patient $i$ and marker $a$, let $P_{ia}$ and $L_{ia}$ be plasma and lumen concentrations. For the drug experiment,
+We index patients by $i$ and markers by $a$. Lowercase letters are **log** concentrations:
 
-$$
-S_{ia} = \tfrac12(\log \mathrm{NO}_{ia} + \log \mathrm{DT}_{ia}), \qquad
-\Delta_{ia} = \log \mathrm{DT}_{ia} - \log \mathrm{NO}_{ia}.
-$$
+| Symbol | Meaning |
+|---|---|
+| $p, \ell$ | plasma, lumen |
+| $u, v$ | without drug (NO), with drug (DT) |
+| $S = \tfrac12(u + v)$ | level |
+| $\Delta = v - u$ | response |
 
-No information is lost: $\log \mathrm{NO} = S - \tfrac12\Delta$ and $\log \mathrm{DT} = S + \tfrac12\Delta$.
+No information is lost by using $S$ and $\Delta$, because $u = S - \tfrac12\Delta$ and $v = S + \tfrac12\Delta$.
 
 - **Logs, without a shift.** Logs cut median plasma skewness from 1.83 to 0.40 (from exploratory checks). A shifted log turns each marker's minimum into an outlier.
-- **`_secreted` is not modelled.** It equals $L - d^{\mathrm{lab}}_a P$. We use it only to recover the lab's decay factors $d^{\mathrm{lab}}_a$.
+- **`_secreted` is not modelled.** It equals $e^{\ell} - d^0_a e^{p}$. We use it only to recover the lab's decay factors $d^0_a$.
 - **Detection limits are ignored.** Values at a limit are treated as measured.
 - **Used only after fitting:** ARDS, survival, AKI, RRT, subphenotype, Coverage and direct plasma assays. Healthy controls are scored but not fitted.
 
-**Winsorizing.** One rule applies to every patient: limit values to median $\pm$ 3 MAD, marker by marker. For the drug experiment we compute $S$ and $\Delta$ first, then clip each, and also clip $\log L$ where it predicts $S$. For activation we clip each residual from the fitted plasma-lumen curve. In exploratory checks this affected 12 of 600 values and left scores almost unchanged (correlation above 0.99). Realised numbers: {{result:winsor.n_clipped}} of {{result:winsor.n_values}} values clipped; score correlation {{result:winsor.score_cor}}.
+**Winsorizing.** One rule applies to every patient: limit values to median $\pm$ 3 MAD, marker by marker. For the drug experiment we compute $S$ and $\Delta$ first, then clip each, and also clip $\ell$ where it predicts $S$. For activation we clip each residual from the fitted plasma-lumen curve. In exploratory checks this affected 12 of 600 values and left scores almost unchanged (correlation above 0.99). Realised numbers: {{result:winsor.n_clipped}} of {{result:winsor.n_values}} values clipped; score correlation {{result:winsor.score_cor}}.
 
-Clipping NO and DT separately moves a patient off its line of constant $\Delta$. Clipping the level preserves the contrast.
+Clipping $u$ and $v$ separately moves a patient off its line of constant $\Delta$. Clipping the level preserves the contrast.
 
 ### 2.2 Model
 
 Each step has an outcome $y$ and, except for response, a predictor $x$ from the previous step:
 
 $$
-y_{ia} = m_a(x_{ia};\theta_a) + s_a r_{ia}, \qquad
-r_{ia} = \lambda_a^\top f_i + \varepsilon_{ia}, \quad f_i \sim N(0, I_2), \quad \varepsilon_{ia} \sim N(0,\psi_a).
+y_{ia} = g_a(x_{ia}) + \sigma_a r_{ia}, \qquad
+r_{ia} = \lambda_a^\top f_i + \varepsilon_{ia}, \quad f_i \sim N(0, I_K), \quad \varepsilon_{ia} \sim N(0,\psi_a).
 $$
 
-| Step | Outcome $y$ | Predictor $x$ | Expected value $m_a$ |
+| Step | Outcome $y$ | Predictor $x$ | Mean $g_a(x)$ |
 |---|---|---|---|
-| Activation | $\log L$ | $\log P$ | $\log(d_a e^{x} + c_a)$ |
-| Level | $S$ | $\log L$ | $\alpha_a + \beta_a(x - \bar x_a)$ |
+| Activation | $\ell$ | $p$ | $\log(d_a e^{x} + c_a)$ |
+| Level | $S$ | $\ell$ | $\alpha_a + \beta_a(x - \bar x_a)$ |
 | Response | $\Delta$ | none | $\mu_a$ |
+
+$K$ is the number of factors, and $K = 2$ in every step.
 
 The residual $r_{ia}$ finds patients unusual for one marker. The factor scores $f_i$ find patients unusual across related markers.
 
 ![Activation curve](figures/activation.pdf)
 
-**Figure 2.** Lumen is carryover $d_a P$ plus secretion $c_a$. At low plasma it is mostly secretion; at high plasma, mostly carryover. A patient above the curve (vermillion) secretes more than plasma predicts. Source: `figures/activation.tex`.
+**Figure 2.** Lumen is carryover $d_a e^{p}$ plus secretion $c_a$. At low plasma it is mostly secretion; at high plasma, mostly carryover. A patient above the curve (vermillion) secretes more than plasma predicts. Source: `figures/activation.tex`.
 
 **Priors.**
 
 $$
-\lambda_a \sim N(0, \tfrac14 I_2), \quad \psi_a^{-1} \sim \mathrm{Gamma}(2, \tfrac12), \quad
-\log d_a \sim N(\log d^{\mathrm{lab}}_a, 0.2^2), \quad \log c_a \sim N(\mathrm{med}_i \log L_{ia}, 2^2).
+\lambda_a \sim N\left(0, \tfrac{1}{2K} I_K\right), \quad \psi_a^{-1} \sim \mathrm{Gamma}(2, \tfrac12), \quad
+\log d_a \sim N(\log d^0_a, 0.2^2), \quad \log c_a \sim N(\tilde\ell_a, 2^2).
 $$
 
-The coefficients $\alpha_a$, $\beta_a$ and $\mu_a$ get $N(0,1)$ priors after $y$ and $x$ are standardized. The scale $s_a$ is fixed at the residual standard deviation of a least squares fit. The priors on $\lambda$ and $\psi$ give each standardized residual a typical standard deviation of 0.87, close to 1 in the data (from exploratory checks).
+Here $d_a$ is the carryover (decay) factor, $c_a$ is secretion and $\tilde\ell_a$ is the median of $\ell_{ia}$ over patients. The coefficients $\alpha_a$, $\beta_a$ and $\mu_a$ get $N(0,1)$ priors after $y$ and $x$ are standardized. The scale $\sigma_a$ is fixed at the residual standard deviation of a least squares fit. The priors on $\lambda$ and $\psi$ give each standardized residual a typical standard deviation of 0.87, close to 1 in the data (from exploratory checks).
 
 **Assumptions.**
 
 1. Patients are independent; factors and noise are Gaussian on the log scale.
-2. Markers are independent given the two factors and the predictor.
+2. Markers are independent given the $K$ factors and the predictor.
 3. Carryover and secretion add on the original scale.
 4. The response does not depend on level or lumen.
 
-**Simulating patients.** The steps combine as $p(L,S,\Delta \mid P) = p(L \mid P)\,p(S \mid L)\,p(\Delta)$. From a patient's plasma we can simulate lumen, then NO and DT, from the prior or the posterior. Plasma is an input.
+**Simulating patients.** The steps combine as $\pi(\ell,S,\Delta \mid p) = \pi(\ell \mid p)\,\pi(S \mid \ell)\,\pi(\Delta)$. From a patient's plasma we can simulate $\ell$, then $u$ and $v$, from the prior or the posterior. Plasma is an input.
 
 ### 2.3 Estimation
 
 A Gibbs sampler draws from the full posterior. With residual matrix $R$, $\Psi = \mathrm{diag}(\psi)$:
 
-1. **Scores.** $f_i \sim N(V\Lambda^\top\Psi^{-1}r_i, V)$, $V = (I_2 + \Lambda^\top\Psi^{-1}\Lambda)^{-1}$.
-2. **Loadings.** $\lambda_a \sim N(A_a F^\top r_{\cdot a}/\psi_a, A_a)$, $A_a = (F^\top F/\psi_a + 4I_2)^{-1}$.
+1. **Scores.** $f_i \sim N(V\Lambda^\top\Psi^{-1}r_i, V)$, $V = (I_K + \Lambda^\top\Psi^{-1}\Lambda)^{-1}$.
+2. **Loadings.** $\lambda_a \sim N(A_a F^\top r_{\cdot a}/\psi_a, A_a)$, $A_a = (F^\top F/\psi_a + 2K I_K)^{-1}$.
 3. **Noise.** $\psi_a^{-1} \sim \mathrm{Gamma}(2 + n/2,\ \tfrac12 + \tfrac12\lVert r_{\cdot a} - F\lambda_a\rVert^2)$.
-4. **Expected values.** Normal conditional draws for $(\alpha_a,\beta_a)$ or $\mu_a$. For activation, $(\log d_a, \log c_a)$ are updated together by random-walk Metropolis because they are strongly correlated.
+4. **Means.** Normal conditional draws for $(\alpha_a,\beta_a)$ or $\mu_a$. For activation, $(\log d_a, \log c_a)$ are updated together by random-walk Metropolis because they are strongly correlated.
 
-Rotating the factors leaves the likelihood unchanged. We take the varimax rotation of the posterior mean of $\Lambda\Lambda^\top$ and align every draw to it. Reported sampler diagnostics: smallest effective sample size {{result:diagnostics.min_ess}}; maximum $\hat R$ {{result:diagnostics.max_rhat}}.
+Rotating the factors leaves the likelihood unchanged. We take the varimax rotation of the rank-$K$ square root of the posterior mean of $\Lambda\Lambda^\top$ and align every draw to it. Reported sampler diagnostics: smallest effective sample size {{result:diagnostics.min_ess}}; maximum $\hat R$ {{result:diagnostics.max_rhat}}.
 
 ### 2.4 Relation to SPEAR
 
@@ -160,9 +164,9 @@ Patient IDs appear only in the rendered file, which is not committed. A patient 
 
 Predictive checks simulate new data from the fitted level and response models and compare with the observed data. Each line gives the observed value, the Bayesian p-value and the 90% range of replicates.
 
-- **Arms are fitted well.** Correlation between NO and DT: observed {{result:ppc.cor_arms}} (p {{result:ppc.cor_arms_p}}, range {{result:ppc.cor_arms_range}}). Share of values that rise with the drug: {{result:ppc.frac_rise_drug}} (p {{result:ppc.frac_rise_drug_p}}, range {{result:ppc.frac_rise_drug_range}}). Correlation between markers: {{result:ppc.marker_cor}} (p {{result:ppc.marker_cor_p}}, range {{result:ppc.marker_cor_range}}).
-- **Skewness is borderline.** Median absolute skewness of NO is {{result:ppc.skewness}}, at the top of the replicate range {{result:ppc.skewness_range}} (p {{result:ppc.skewness_p}}). The Gaussian model slightly understates skew.
-- **Extreme patients carry too much of the first principal component.** The most influential patient accounts for {{result:ppc.max_influence}} of the first principal component of NO, at the edge of the replicate range {{result:ppc.max_influence_range}} (p {{result:ppc.max_influence_p}}). This is a weak signal, but it says a few extreme patients may drive a common axis that two Gaussian factors do not describe.
+- **Arms are fitted well.** Correlation between $u$ and $v$: observed {{result:ppc.cor_arms}} (p {{result:ppc.cor_arms_p}}, range {{result:ppc.cor_arms_range}}). Share of values that rise with the drug: {{result:ppc.frac_rise_drug}} (p {{result:ppc.frac_rise_drug_p}}, range {{result:ppc.frac_rise_drug_range}}). Correlation between markers: {{result:ppc.marker_cor}} (p {{result:ppc.marker_cor_p}}, range {{result:ppc.marker_cor_range}}).
+- **Skewness is borderline.** Median absolute skewness of $u$ is {{result:ppc.skewness}}, at the top of the replicate range {{result:ppc.skewness_range}} (p {{result:ppc.skewness_p}}). The Gaussian model slightly understates skew.
+- **Extreme patients carry too much of the first principal component.** The most influential patient accounts for {{result:ppc.max_influence}} of the first principal component of $u$, at the edge of the replicate range {{result:ppc.max_influence_range}} (p {{result:ppc.max_influence_p}}). This is a weak signal, but it says a few extreme patients may drive a common axis that two Gaussian factors do not describe.
 - **The third factor is not reproduced.** Of the refits, {{result:refit.stable_count}} are stable and {{result:refit.unstable_count}} are not. Both unstable ones are the 3-factor refits: activation (Spearman {{result:refit.factors3_activation_rho}}, {{result:refit.factors3_activation_overlap}} of 10 top patients shared) and level ({{result:refit.factors3_level_rho}}, {{result:refit.factors3_level_overlap}} shared). Stability needs correlation of at least 0.9 and 7 shared. So the two-factor structure is robust to dropping extreme patients, to not clipping and to fixing the decay factors, but adding a factor changes the existing ones. Rankings in those steps should not be over-read.
 - **Carryover limits activation** (section 2.7): the endothelial factor rests on a small secretion signal and on lab decay factors that the data partly contradict.
 - **Level factors may be technical,** and no clinical variable explains them.
